@@ -1,0 +1,4 @@
+session,channel,material,trial,onset_s,Tm,Tc,dT,Ts,Ts_source,Ts_minus_Tm,dT_pred,dT_err,I_meas,I_theory,e_m,e_s_eff,max_slope,t63,baseline_slope,baseline_sd,T_ambient,event_source,qc_flags,press_s,fsr_mean
+session2,Al,aluminum,1,758.2000,24.2755,24.9577,0.6822,33.0000,default,8.7245,0.3830,0.2992,92.1807,95.6102,23958.0947,2032.2573,0.2555,2.4000,-0.0087,0.0072,,temperature,,,0.0000
+session2,Wood,wood,1,850.9000,23.7757,26.2549,2.4791,33.0000,default,9.2243,6.8657,-4.3865,73.1237,25.5695,377.8889,138.8917,1.0487,1.9000,0.0092,0.0071,,temperature,,,0.0000
+session2,Acrylic,acrylic,1,965.4000,24.0494,27.0629,3.0135,33.0000,default,8.9506,5.8812,-2.8677,66.3316,34.2925,574.0854,291.3931,1.2169,2.0000,-0.0090,0.0092,,temperature,,,0.0000

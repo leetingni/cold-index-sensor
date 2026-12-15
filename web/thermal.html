@@ -1,0 +1,1836 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <title>觸覺考古 3D：古文物感測修復台</title>
+  <!-- 優先載入 Three.js（現場無網路演示前，可將此檔下載改為 ./three.min.js） -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    :root {
+      --bg: #0a0d12;
+      --card: #141923;
+      --panel: #0d1118;
+      --border: #263042;
+      --gold: #eab308;
+      --gold-soft: #fde047;
+      --text: #f3f4f6;
+      --muted: #94a3b8;
+      --blue: #38bdf8;
+      --danger: #ef4444;
+      --green: #10b981;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 14px 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "Noto Sans TC", "Segoe UI", sans-serif;
+      background: radial-gradient(circle at 30% 0%, #192030 0%, var(--bg) 72%);
+      color: var(--text); min-height: 100vh;
+    }
+
+    /* 頂部控制列 */
+    .topbar {
+      display: flex; justify-content: space-between; align-items: center;
+      flex-wrap: wrap; gap: 10px; margin-bottom: 12px;
+      padding-bottom: 10px; border-bottom: 1px solid var(--border);
+    }
+    .title-area h1 { margin: 0; font-size: 1.3rem; color: var(--gold-soft); letter-spacing: 1px; }
+    .title-area .sub { font-size: 0.78rem; color: var(--muted); margin-top: 2px; }
+    .btn-row { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; }
+    button {
+      padding: 7px 12px; border-radius: 8px; border: 1px solid transparent;
+      font-weight: 600; font-size: 0.84rem; cursor: pointer; transition: 0.15s;
+    }
+    button:active { transform: scale(0.97); }
+    .btn-gold { background: var(--gold); color: #111; }
+    .btn-sim { background: #7c3aed; color: #fff; }
+    .btn-dark { background: #202838; color: var(--text); border-color: var(--border); }
+    .btn-dark:hover { background: #2b364b; }
+    .btn-green { background: var(--green); color: #052e16; }
+
+    /* 抽屜列 */
+    .drawer {
+      background: #131824; border: 1px solid var(--border); border-radius: 10px;
+      padding: 10px 14px; margin-bottom: 12px; display: none;
+      gap: 12px; flex-wrap: wrap; align-items: center; font-size: 0.84rem;
+    }
+    .drawer.open { display: flex; }
+    .drawer label { display: flex; align-items: center; gap: 6px; color: #cbd5e1; }
+    .drawer input[type="number"] {
+      width: 60px; padding: 4px 6px; border-radius: 6px;
+      border: 1px solid #475569; background: #0a0e16; color: var(--gold-soft); font-weight: bold;
+    }
+    .sim-drawer { background: #1e1538; border-color: #6d28d9; }
+
+    /* 主雙欄配置 */
+    .layout { display: grid; grid-template-columns: 1.5fr 1fr; gap: 14px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 14px; padding: 14px; box-shadow: 0 10px 28px rgba(0,0,0,0.4);
+    }
+
+    /* 文物切換頁籤 */
+    .artifact-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+    .art-tab {
+      background: var(--panel); border: 1px solid var(--border); color: var(--muted);
+      padding: 9px 8px; border-radius: 10px; text-align: center; cursor: pointer; transition: 0.2s;
+    }
+    .art-tab strong { display: block; font-size: 0.92rem; color: var(--text); margin-bottom: 2px; }
+    .art-tab span { font-size: 0.74rem; }
+    .art-tab.active {
+      border-color: var(--gold); background: rgba(234, 179, 8, 0.12);
+      box-shadow: 0 0 14px rgba(234, 179, 8, 0.2);
+    }
+    .art-tab.done strong::after { content: " ✨"; }
+
+    /* 3D 展示舞台 */
+    .stage-3d {
+      position: relative; height: 420px; border-radius: 12px; overflow: hidden;
+      background: radial-gradient(circle at 50% 42%, #1d2536 0%, #090c12 78%);
+      border: 1px solid #2b3548; cursor: grab; user-select: none;
+    }
+    .stage-3d:active { cursor: grabbing; }
+    .stage-3d.gold-glow {
+      background: radial-gradient(circle at 50% 42%, #523b0d 0%, #1a1409 48%, #090c12 85%);
+      border-color: var(--gold);
+      box-shadow: inset 0 0 40px rgba(234, 179, 8, 0.25);
+    }
+    .stage-3d.shatter-flash {
+      border-color: var(--danger);
+      background: radial-gradient(circle at 50% 42%, #4a0e15 0%, #090c12 80%);
+    }
+    #threeMount { width: 100%; height: 100%; display: block; }
+
+    .stage-badge {
+      position: absolute; top: 12px; left: 12px; z-index: 5; pointer-events: none;
+      background: rgba(10, 13, 18, 0.8); border: 1px solid var(--border);
+      padding: 6px 12px; border-radius: 999px; font-size: 0.82rem; color: var(--gold-soft);
+      backdrop-filter: blur(4px);
+    }
+    .drag-tip {
+      position: absolute; bottom: 10px; right: 12px; z-index: 5; pointer-events: none;
+      font-size: 0.72rem; color: rgba(203, 213, 225, 0.65);
+      background: rgba(10, 13, 18, 0.55); padding: 4px 9px; border-radius: 6px;
+    }
+    .shatter-banner {
+      position: absolute; inset: 0; z-index: 8; display: none;
+      background: rgba(69, 10, 10, 0.45); flex-direction: column;
+      align-items: center; justify-content: flex-end; padding-bottom: 26px; text-align: center;
+    }
+    .shatter-banner.show { display: flex; }
+    .shatter-banner h2 { margin: 0 0 6px; color: #fca5a5; font-size: 1.45rem; text-shadow: 0 2px 12px #000; }
+    .shatter-banner p { margin: 0 0 12px; color: #fee2e2; font-size: 0.9rem; text-shadow: 0 1px 6px #000; }
+
+    /* 進度條 */
+    .progress-wrap { margin-top: 12px; }
+    .progress-head { display: flex; justify-content: space-between; font-size: 0.86rem; margin-bottom: 5px; }
+    .bar-bg { background: #0a0e16; border: 1px solid var(--border); height: 13px; border-radius: 7px; overflow: hidden; }
+    .bar-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #b45309, var(--gold-soft)); transition: width 0.12s; }
+    .hint-box {
+      margin-top: 9px; padding: 9px 12px; border-radius: 8px;
+      background: var(--panel); border-left: 3px solid var(--gold);
+      font-size: 0.82rem; color: #cbd5e1; line-height: 1.5;
+    }
+
+    /* 右側感測器儀表 */
+    .sensor-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 10px; }
+    .s-box { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; }
+    .s-box.highlight { border-color: var(--gold); }
+    .s-lbl { font-size: 0.73rem; color: var(--muted); display: flex; justify-content: space-between; }
+    .s-val { font-size: 1.12rem; font-weight: 700; margin-top: 2px; }
+    .s-dt { font-size: 0.75rem; color: var(--blue); }
+
+    .chart-title {
+      font-size: 0.78rem; color: var(--muted); display: flex;
+      justify-content: space-between; align-items: center; margin: 9px 0 4px;
+    }
+    canvas.plot {
+      width: 100%; height: 160px; background: #090d14;
+      border: 1px solid var(--border); border-radius: 8px; display: block;
+    }
+    canvas.plot-fsr { height: 95px; }
+
+    .fsr-meter-wrap { margin-top: 9px; background: var(--panel); padding: 9px 10px; border-radius: 10px; border: 1px solid var(--border); }
+    .fsr-bar-bg { position: relative; background: #1e293b; height: 13px; border-radius: 7px; overflow: hidden; margin-top: 5px; }
+    .fsr-bar-fill { height: 100%; width: 0%; background: var(--green); transition: width 0.08s; }
+    .fsr-limit-line { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--danger); box-shadow: 0 0 6px var(--danger); }
+
+    /* 手指 NTC 放開提示 */
+    .finger-strip {
+      display: flex; align-items: center; gap: 12px; margin-bottom: 10px; padding: 9px 12px;
+      background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+      transition: border-color 0.2s, background 0.2s;
+    }
+    .finger-strip .f-icon { font-size: 1.5rem; line-height: 1; }
+    .finger-strip .f-main { flex: 1; min-width: 0; }
+    .finger-strip .f-msg { font-size: 0.92rem; font-weight: 700; }
+    .finger-strip .f-sub { font-size: 0.74rem; color: var(--muted); margin-top: 2px; }
+    .finger-strip .f-temp {
+      font-size: 1.35rem; font-weight: 800; min-width: 96px; text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+    .f-bar-bg { position: relative; height: 8px; background: #1e293b; border-radius: 4px; overflow: hidden; margin-top: 6px; }
+    .f-bar-fill { height: 100%; width: 0%; background: var(--blue); transition: width 0.12s; }
+    .finger-strip.warming { border-color: var(--blue); }
+    .finger-strip.warming .f-msg { color: #7dd3fc; }
+    .finger-strip.ready {
+      border-color: var(--green); background: rgba(16, 185, 129, 0.14);
+      animation: fPulse 1s ease-in-out infinite;
+    }
+    .finger-strip.ready .f-msg, .finger-strip.ready .f-temp { color: #6ee7b7; }
+    .finger-strip.ready .f-bar-fill { background: var(--green); }
+    .finger-strip.early { border-color: #f59e0b; }
+    .finger-strip.early .f-msg { color: #fcd34d; }
+    .finger-strip.early .f-bar-fill { background: #f59e0b; }
+    .finger-strip.done .f-msg { color: var(--gold-soft); }
+    .finger-strip.done .f-bar-fill { background: var(--gold); }
+    @keyframes fPulse {
+      0%, 100% { box-shadow: 0 0 0 rgba(16, 185, 129, 0); }
+      50% { box-shadow: 0 0 18px rgba(16, 185, 129, 0.55); }
+    }
+    @media (prefers-reduced-motion: reduce) { .finger-strip.ready { animation: none; } }
+
+    /* 體驗步驟進度表 */
+    .steps-card { margin-bottom: 12px; padding: 12px 14px; }
+    .steps-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 9px; }
+    .steps-head strong { color: var(--gold-soft); font-size: 0.98rem; }
+    .steps-head .sh-count { font-size: 0.82rem; color: var(--muted); }
+    .steps-head .sh-bar { flex: 1; min-width: 120px; height: 8px; background: #1e293b; border-radius: 4px; overflow: hidden; }
+    .steps-head .sh-fill { height: 100%; width: 0%; background: var(--green); transition: width 0.2s; }
+    .steps { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; }
+    .step {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+      padding: 8px 10px; display: flex; flex-direction: column; transition: border-color 0.2s, opacity 0.2s;
+    }
+    .step .st-top { display: flex; justify-content: space-between; font-size: 0.72rem; color: var(--muted); }
+    .step .st-title { font-size: 0.86rem; font-weight: 700; margin: 3px 0 3px; line-height: 1.3; }
+    .step .st-note { font-size: 0.72rem; color: #cbd5e1; line-height: 1.4; flex: 1; min-height: 2.8em; }
+    .step .st-bar { height: 6px; background: #1e293b; border-radius: 3px; overflow: hidden; margin-top: 6px; }
+    .step .st-fill { height: 100%; width: 0%; background: var(--blue); transition: width 0.15s; }
+    .step .st-skip {
+      margin-top: 6px; padding: 3px 8px; font-size: 0.72rem; font-weight: 600;
+      background: transparent; color: var(--muted); border: 1px solid var(--border); border-radius: 6px;
+    }
+    .step.current { border-color: var(--gold); background: rgba(234, 179, 8, 0.08); box-shadow: 0 0 12px rgba(234, 179, 8, 0.2); }
+    .step.current .st-top span:last-child { color: var(--gold-soft); }
+    .step.done { opacity: 0.62; }
+    .step.done .st-title { text-decoration: line-through; text-decoration-thickness: 2px; color: var(--muted); }
+    .step.done .st-fill { background: var(--green); }
+    .step.done .st-top span:last-child { color: #6ee7b7; }
+    .step.avail { cursor: pointer; border-style: dashed; border-color: #38bdf8; }
+    .step.avail:hover, .step.avail:focus-visible { background: rgba(56, 189, 248, 0.10); outline: none; }
+    .step.avail .st-top span:last-child { color: #7dd3fc; }
+    .step.selected { border-color: var(--gold); background: rgba(234, 179, 8, 0.10); box-shadow: 0 0 12px rgba(234, 179, 8, 0.25); }
+    .step.selected .st-top span:last-child { color: var(--gold-soft); }
+    .step.locked { opacity: 0.45; }
+
+    /* 冷感指數面板 */
+    .ci-panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; margin-bottom: 4px; }
+    .ci-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 0.82rem; margin-bottom: 6px; }
+    .ci-head strong { color: var(--text); }
+    .ci-head span { font-size: 0.72rem; color: var(--muted); }
+    .ci-row { display: grid; grid-template-columns: 64px 1fr 46px; align-items: center; gap: 8px; margin-top: 7px; }
+    .ci-name { font-size: 0.8rem; display: flex; align-items: center; gap: 6px; }
+    .ci-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+    .ci-scale { position: relative; height: 12px; background: #1e293b; border-radius: 6px; }
+    .ci-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0%; border-radius: 6px; transition: width 0.3s; }
+    .ci-theory { position: absolute; top: -3px; bottom: -3px; width: 2px; background: #f8fafc; opacity: 0.8; }
+    .ci-num { font-size: 1.05rem; font-weight: 800; text-align: right; font-variant-numeric: tabular-nums; }
+    .ci-sub { grid-column: 2 / 4; font-size: 0.7rem; color: var(--muted); margin-top: -3px; }
+    .ci-sub.live { color: #7dd3fc; }
+    .ci-foot { font-size: 0.68rem; color: var(--muted); margin-top: 8px; line-height: 1.45; }
+
+    @media (max-width: 1250px) { .steps { grid-template-columns: repeat(4, 1fr); } }
+    @media (max-width: 680px) { .steps { grid-template-columns: repeat(2, 1fr); } }
+    @media (max-width: 980px) { .layout { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="title-area">
+      <h1>🏛️ 觸覺考古 3D：古文物感測修復台</h1>
+      <div class="sub">盲測觸摸材質（鋁・木・不鏽鋼）即時驅動 3D 文物除鏽、考古出土與瓷器重組</div>
+    </div>
+    <div class="btn-row">
+      <button id="btnConnect" class="btn-gold">🔌 連接 Arduino</button>
+      <button id="btnAuto" class="btn-dark">✨ 自動切換：開</button>
+      <button id="btnZero" class="btn-dark">📌 重抓室溫基線</button>
+      <button id="btnTune" class="btn-dark">⚙️ 靈敏度微調</button>
+      <button id="btnSim" class="btn-sim">🧪 離線模擬體驗</button>
+      <button id="btnExport" class="btn-green">📥 匯出 CSV</button>
+    </div>
+  </div>
+
+  <!-- 靈敏度微調 -->
+  <div id="tuneDrawer" class="drawer">
+    <strong style="color:var(--gold-soft);">⚙️ 現場微調：</strong>
+    <label>鋁/青銅 進度條參考 ΔT (°C) <input id="cfgDt0" type="number" step="0.1" value="0.8"></label>
+    <label>木/木雕 進度條參考 ΔT (°C) <input id="cfgDt1" type="number" step="0.1" value="2.6"></label>
+    <label>不鏽鋼/青花瓷 進度條參考 ΔT (°C) <input id="cfgDt2" type="number" step="0.1" value="1.5"></label>
+    <label style="color:#6ee7b7;">手指放開溫度 (°C) <input id="cfgFinger" type="number" step="0.5" value="29"></label>
+    <label style="color:#fca5a5;">青花瓷碎裂 FSR 紅線 <input id="cfgFsr" type="number" step="10" value="550"></label>
+    <button class="btn-dark" onclick="resetArtifactState()">🔄 重置 3D 文物</button>
+  </div>
+
+  <!-- 模擬測試列 -->
+  <div id="simDrawer" class="drawer sim-drawer">
+    <span>🧪 <strong>3D 離線模擬：</strong></span>
+    <button class="btn-dark" style="border-color:#10b981;color:#6ee7b7;" onmousedown="simAct('finger')" onmouseup="simStop()" onmouseleave="simStop()">👆 按住【手指 NTC】量體溫</button>
+    <button class="btn-dark" onmousedown="simAct('bronze')" onmouseup="simStop()" onmouseleave="simStop()">👆 按住摸【鋁・3D青銅鼎】</button>
+    <button class="btn-dark" onmousedown="simAct('wood')" onmouseup="simStop()" onmouseleave="simStop()">👆 按住摸【木・3D木雕出土】</button>
+    <button class="btn-dark" onmousedown="simAct('porcelain')" onmouseup="simStop()" onmouseleave="simStop()">👆 輕摸【不鏽鋼・3D青花瓷】</button>
+    <button class="btn-dark" style="border-color:#ef4444;color:#fca5a5;" onmousedown="simAct('smash')" onmouseup="simStop()" onmouseleave="simStop()">💥 重壓【壓碎 3D 青花瓷】</button>
+  </div>
+
+  <!-- 體驗步驟：做完的步驟會劃掉，目前該做的步驟會亮黃框 -->
+  <div class="card steps-card">
+    <div class="steps-head">
+      <strong>🧭 體驗步驟</strong>
+      <span class="sh-count" id="stepsCount">0 / 7 完成</span>
+      <div class="sh-bar"><div class="sh-fill" id="stepsFill"></div></div>
+      <button class="btn-dark" id="btnNextVisitor">🔄 下一位體驗者</button>
+    </div>
+    <div class="steps" id="stepsList"></div>
+  </div>
+
+  <div class="layout">
+    <!-- 左側：3D WebGL 展台 -->
+    <div class="card">
+      <div class="artifact-tabs">
+        <div class="art-tab active" id="tab0" onclick="selectArtifact(0)">
+          <strong>A. 3D 青銅鼎</strong><span>鋁片 (AIN0)・溫升除鏽金光</span>
+        </div>
+        <div class="art-tab" id="tab1" onclick="selectArtifact(1)">
+          <strong>B. 3D 古木雕</strong><span>木頭 (AIN1)・立體鏟子挖掘</span>
+        </div>
+        <div class="art-tab" id="tab2" onclick="selectArtifact(2)">
+          <strong>C. 3D 青花瓷</strong><span>不鏽鋼 (AIN2)＋FSR・16片重組</span>
+        </div>
+      </div>
+
+      <div class="finger-strip" id="fingerStrip" role="status" aria-live="polite">
+        <div class="f-icon" id="fIcon" aria-hidden="true">👆</div>
+        <div class="f-main">
+          <div class="f-msg" id="fMsg">先用食指指腹按住「手指 NTC」量體溫</div>
+          <div class="f-sub" id="fSub">超過 29 °C 會提示你放開</div>
+          <div class="f-bar-bg"><div class="f-bar-fill" id="fBar"></div></div>
+        </div>
+        <div class="f-temp" id="fTemp">-- °C</div>
+      </div>
+
+      <div class="stage-3d" id="stage3d">
+        <div class="stage-badge" id="stageBadge">請觸摸盲測箱材質喚醒 3D 文物...</div>
+        <div class="drag-tip">🖱️ 按住拖曳可 360° 旋轉檢視文物</div>
+        <div id="threeMount"></div>
+
+        <div class="shatter-banner" id="shatterBanner">
+          <h2>💥 力道過重！青花瓷炸裂成碎片！</h2>
+          <p>FSR 壓力超過安全紅線，請放輕力道重新修復</p>
+          <button class="btn-gold" onclick="repairAfterShatter()">🔄 收集碎片再試一次</button>
+        </div>
+      </div>
+
+      <div class="progress-wrap">
+        <div class="progress-head">
+          <span id="progLabel">🏺 3D 青銅鼎除鏽進度</span>
+          <strong id="progPct" style="color:var(--gold-soft);">0%</strong>
+        </div>
+        <div class="bar-bg"><div class="bar-fill" id="progBar"></div></div>
+        <div class="hint-box" id="hintBox">
+          🏺 <strong>青銅鼎（鋁片）：</strong>高導熱鋁材會快速抽走手溫，持續按壓讓銅鏽剝落，恢復閃耀的 3D 青銅金光！
+        </div>
+      </div>
+    </div>
+
+    <!-- 右側：即時感測曲線與數值 -->
+    <div class="card">
+      <div class="sensor-grid">
+        <div class="s-box highlight" id="sBox0">
+          <div class="s-lbl"><span>A. 鋁片 (青銅)</span><span style="color:#38bdf8;">● AIN0</span></div>
+          <div class="s-val" id="valT0">-- °C</div>
+          <div class="s-dt" id="valDt0">ΔT: +0.00°C</div>
+        </div>
+        <div class="s-box" id="sBox1">
+          <div class="s-lbl"><span>B. 木頭 (木雕)</span><span style="color:#f59e0b;">● AIN1</span></div>
+          <div class="s-val" id="valT1">-- °C</div>
+          <div class="s-dt" id="valDt1">ΔT: +0.00°C</div>
+        </div>
+        <div class="s-box" id="sBox2">
+          <div class="s-lbl"><span>C. 不鏽鋼 (青花瓷)</span><span style="color:#a78bfa;">● AIN2</span></div>
+          <div class="s-val" id="valT2">-- °C</div>
+          <div class="s-dt" id="valDt2">ΔT: +0.00°C</div>
+        </div>
+        <div class="s-box">
+          <div class="s-lbl"><span>D. 手指 NTC（皮膚溫 Ts）</span><span style="color:#10b981;">● AIN3</span></div>
+          <div class="s-val" id="valFin">-- °C</div>
+          <div class="s-dt" id="valIdx" style="color:var(--gold-soft);">Ts：尚未量測</div>
+        </div>
+      </div>
+
+      <div class="ci-panel">
+        <div class="ci-head">
+          <strong>🧊 冷感指數 I（越高越冰）</strong>
+          <span id="ciTs">Ts = 34.0 °C（預設）</span>
+        </div>
+        <div id="ciRows"></div>
+        <div class="ci-foot">
+          I = 100 × [1 − ΔT ÷ (Ts − Tm)]；ΔT = 接觸後 3–6 秒平均溫度 − 接觸前溫度 Tm（6 秒內就持平時用持平溫度）。
+          白線＝半無限體理論值（皮膚 e = 1100）。每次觸摸按住到持平（每秒讀值連續 3 次變化 < 0.03 °C）或滿 10 秒；材質要先降回室溫（+0.3 °C 內）才算。
+        </div>
+      </div>
+
+      <div class="chart-title">
+        <span>📈 NTC 即時溫度曲線（°C）</span>
+        <span style="font-size:0.7rem;">藍:鋁 / 橘:木 / 紫:不鏽鋼 / 綠虛線:手指</span>
+      </div>
+      <canvas id="ntcCanvas" class="plot" width="460" height="175"></canvas>
+
+      <div class="fsr-meter-wrap">
+        <div style="display:flex; justify-content:space-between; font-size:0.82rem;">
+          <span>🖐️ 青花瓷壓力感測器（FSR402）</span>
+          <span>讀值：<strong id="valFsr" style="color:var(--green);">0</strong> / 紅線 <strong id="lblFsrMax" style="color:var(--danger);">550</strong></span>
+        </div>
+        <div class="fsr-bar-bg">
+          <div class="fsr-bar-fill" id="fsrBar"></div>
+          <div class="fsr-limit-line" id="fsrLimitLine" style="left:54%;"></div>
+        </div>
+      </div>
+
+      <div class="chart-title">
+        <span>📊 FSR 即時按壓力道曲線（紅線＝碎裂門檻）</span>
+      </div>
+      <canvas id="fsrCanvas" class="plot plot-fsr" width="460" height="100"></canvas>
+    </div>
+  </div>
+
+  <script>
+    // ================= 1. 音效合成引擎（純 Web Audio API） =================
+    let audioCtx = null;
+    function ensureAudio() {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+    }
+    function playBronzeWin() {
+      try {
+        ensureAudio();
+        const now = audioCtx.currentTime;
+        [220, 440, 554.37, 659.25, 880, 1108.73].forEach((freq, idx) => {
+          const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+          osc.type = idx < 2 ? 'triangle' : 'sine';
+          osc.frequency.setValueAtTime(freq, now + idx * 0.08);
+          gain.gain.setValueAtTime(0.001, now + idx * 0.08);
+          gain.gain.exponentialRampToValueAtTime(idx < 2 ? 0.16 : 0.08, now + idx * 0.08 + 0.04);
+          gain.gain.exponentialRampToValueAtTime(0.0008, now + idx * 0.08 + 2.3);
+          osc.connect(gain); gain.connect(audioCtx.destination);
+          osc.start(now + idx * 0.08); osc.stop(now + idx * 0.08 + 2.4);
+        });
+      } catch(e) {}
+    }
+    let lastDigSound = 0;
+    function playWoodDig() {
+      if (Date.now() - lastDigSound < 520) return;
+      lastDigSound = Date.now();
+      try {
+        ensureAudio();
+        const now = audioCtx.currentTime;
+        const bufSize = audioCtx.sampleRate * 0.09;
+        const buf = audioCtx.createBuffer(1, bufSize, audioCtx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < bufSize; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / bufSize);
+        const src = audioCtx.createBufferSource(); src.buffer = buf;
+        const filter = audioCtx.createBiquadFilter(); filter.type = 'bandpass'; filter.frequency.value = 430;
+        const gain = audioCtx.createGain(); gain.gain.setValueAtTime(0.14, now);
+        src.connect(filter); filter.connect(gain); gain.connect(audioCtx.destination);
+        src.start(now);
+      } catch(e) {}
+    }
+    function playArtifactComplete(type) {
+      if (type === 0) return playBronzeWin();
+      try {
+        ensureAudio();
+        const now = audioCtx.currentTime;
+        const notes = type === 1 ? [330, 392, 493.88, 659.25] : [523.25, 659.25, 783.99, 1046.5];
+        notes.forEach((f, i) => {
+          const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+          osc.type = type === 1 ? 'triangle' : 'sine';
+          osc.frequency.setValueAtTime(f, now + i * 0.11);
+          gain.gain.setValueAtTime(0.14, now + i * 0.11);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.11 + 1.2);
+          osc.connect(gain); gain.connect(audioCtx.destination);
+          osc.start(now + i * 0.11); osc.stop(now + i * 0.11 + 1.25);
+        });
+      } catch(e) {}
+    }
+    function playShatterSound() {
+      try {
+        ensureAudio();
+        const now = audioCtx.currentTime;
+        const bufSize = audioCtx.sampleRate * 0.35;
+        const buf = audioCtx.createBuffer(1, bufSize, audioCtx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < bufSize; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufSize * 0.25));
+        const noise = audioCtx.createBufferSource(); noise.buffer = buf;
+        const hp = audioCtx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1800;
+        const nGain = audioCtx.createGain(); nGain.gain.setValueAtTime(0.35, now);
+        noise.connect(hp); hp.connect(nGain); nGain.connect(audioCtx.destination);
+        noise.start(now);
+        for (let k = 0; k < 10; k++) {
+          const osc = audioCtx.createOscillator(), g = audioCtx.createGain();
+          const t = now + k * 0.045 + Math.random() * 0.03;
+          osc.type = 'sine'; osc.frequency.setValueAtTime(1500 + Math.random() * 2500, t);
+          g.gain.setValueAtTime(0.08, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+          osc.connect(g); g.connect(audioCtx.destination);
+          osc.start(t); osc.stop(t + 0.17);
+        }
+      } catch(e) {}
+    }
+
+    // ================= 2. 狀態變數 =================
+    let activeArt = 0; // 0:青銅, 1:木雕, 2:青花瓷
+    let autoSwitch = true;
+    let baseTemps = [null, null, null];
+    let prevTemps = [null, null, null];
+    let progress = [0, 0, 0];
+    let completed = [false, false, false];
+    let isActivelyRising = false;
+    let porcelainShattered = false;
+    let cameraShake = 0;
+    let csvLogs = ["Time_ms,T_Mat1,T_Mat2,T_Mat3,T_Amb,T_Finger,FSR_Delta,FSR_Pressed"];
+
+    const hints = [
+      "🏺 <strong>3D 青銅鼎（鋁片）：</strong>鋁的高熱滲透率會迅速抽走手溫，持續貼緊讓立體銅鏽剝落、展現閃耀青銅金光！",
+      "🪵 <strong>3D 古木雕（木頭）：</strong>木頭導熱慢、溫升快，觸摸後立體考古鏟會開始挖開土丘、噴飛土塊讓木雕出土！",
+      "🫖 <strong>3D 青花瓷（不鏽鋼＋FSR）：</strong>請<strong>輕觸</strong>讓 16 片立體瓷片磁吸拼合；若 FSR 壓破紅線，青花瓷會在 3D 空間炸裂彈飛！"
+    ];
+
+    // ================= 3. Three.js 3D 博物館舞台初始化 =================
+    const mount = document.getElementById('threeMount');
+    let scene, camera, renderer, goldLight, keyLight;
+    let turntable, bronzeGroup, woodGroup, porcelainGroup;
+    let bronzeMats = [], rustFlecks = [], goldParticles, goldHalo;
+    let woodRelicMesh, soilMound, shovelGroup, dirtParticles = [];
+    let porcelainShards = [];
+    let targetYaw = 0, targetPitch = 0.18, isDragging = false, lastX = 0, lastY = 0;
+
+    function makeEnvTexture() {
+      const c = document.createElement('canvas'); c.width = 256; c.height = 128;
+      const ctx = c.getContext('2d');
+      const g = ctx.createLinearGradient(0, 0, 0, 128);
+      g.addColorStop(0, '#fff7d6'); g.addColorStop(0.35, '#64748b');
+      g.addColorStop(0.55, '#1e293b'); g.addColorStop(1, '#090d14');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, 256, 128);
+      // 模擬博物館棚燈反射亮斑
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(30, 18, 42, 24);
+      ctx.fillStyle = '#fde68a';
+      ctx.fillRect(150, 22, 55, 28);
+      const tex = new THREE.CanvasTexture(c);
+      tex.mapping = THREE.EquirectangularReflectionMapping;
+      return tex;
+    }
+
+    // --- 繪製青銅饕餮紋理 ---
+    function makeBronzeTexture() {
+      const c = document.createElement('canvas'); c.width = 512; c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#a0a0a0'; ctx.fillRect(0, 0, 512, 256);
+      // 幾何回紋與饕餮浮雕條帶
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 5;
+      for (let x = 0; x < 512; x += 32) {
+        ctx.strokeRect(x + 4, 34, 24, 24);
+        ctx.strokeRect(x + 10, 40, 12, 12);
+        ctx.strokeRect(x + 4, 186, 24, 20);
+      }
+      for (let x = 32; x < 512; x += 128) {
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath(); ctx.arc(x + 22, 120, 14, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(x + 78, 120, 14, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#404040'; ctx.lineWidth = 6;
+        ctx.beginPath(); ctx.moveTo(x + 10, 92); ctx.quadraticCurveTo(x + 50, 145, x + 90, 92); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(x + 15, 155); ctx.quadraticCurveTo(x + 50, 130, x + 85, 155); ctx.stroke();
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      return tex;
+    }
+
+    // --- 繪製古木雕木紋與金漆紋飾 ---
+    function makeWoodTexture() {
+      const c = document.createElement('canvas'); c.width = 512; c.height = 512;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#7c3f18'; ctx.fillRect(0, 0, 512, 512);
+      for (let i = 0; i < 90; i++) {
+        ctx.strokeStyle = i % 2 === 0 ? 'rgba(54, 24, 8, 0.45)' : 'rgba(180, 102, 42, 0.35)';
+        ctx.lineWidth = 2 + Math.random() * 4;
+        ctx.beginPath();
+        const x0 = Math.random() * 512;
+        ctx.moveTo(x0, 0);
+        ctx.bezierCurveTo(x0 + 25, 170, x0 - 25, 340, x0 + 10, 512);
+        ctx.stroke();
+      }
+      // 雕刻金紋外框與太陽神紋
+      ctx.strokeStyle = '#f5c06b'; ctx.lineWidth = 10;
+      ctx.strokeRect(44, 44, 424, 424);
+      ctx.lineWidth = 5; ctx.strokeRect(66, 66, 380, 380);
+      ctx.beginPath(); ctx.arc(256, 256, 95, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(256, 256, 55, 0, Math.PI * 2); ctx.stroke();
+      for (let a = 0; a < 12; a++) {
+        const ang = (a * Math.PI) / 6;
+        ctx.beginPath();
+        ctx.moveTo(256 + Math.cos(ang) * 58, 256 + Math.sin(ang) * 58);
+        ctx.lineTo(256 + Math.cos(ang) * 115, 256 + Math.sin(ang) * 115);
+        ctx.stroke();
+      }
+      return new THREE.CanvasTexture(c);
+    }
+
+    // --- 繪製青花瓷纏枝蓮紋理 ---
+    function makePorcelainTexture() {
+      const c = document.createElement('canvas'); c.width = 1024; c.height = 512;
+      const ctx = c.getContext('2d');
+      // 溫潤白瓷底釉
+      const bg = ctx.createLinearGradient(0, 0, 0, 512);
+      bg.addColorStop(0, '#f8fafc'); bg.addColorStop(0.5, '#f1f5f9'); bg.addColorStop(1, '#e2e8f0');
+      ctx.fillStyle = bg; ctx.fillRect(0, 0, 1024, 512);
+
+      // 上下弦紋藍帶
+      ctx.fillStyle = '#1e3a8a';
+      ctx.fillRect(0, 14, 1024, 18);
+      ctx.fillRect(0, 44, 1024, 6);
+      ctx.fillRect(0, 466, 1024, 16);
+      ctx.fillRect(0, 448, 1024, 6);
+
+      // 瓶頸蕉葉紋
+      ctx.strokeStyle = '#1d4ed8'; ctx.lineWidth = 4;
+      for (let x = 0; x < 1024; x += 64) {
+        ctx.beginPath();
+        ctx.moveTo(x + 8, 132); ctx.quadraticCurveTo(x + 32, 54, x + 56, 132);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(29, 78, 216, 0.22)'; ctx.fill();
+      }
+      // 肩部如意雲頭
+      ctx.lineWidth = 5;
+      for (let x = 0; x < 1024; x += 128) {
+        ctx.beginPath();
+        ctx.moveTo(x, 145); ctx.quadraticCurveTo(x + 64, 205, x + 128, 145);
+        ctx.stroke();
+      }
+      // 腹部纏枝青花蓮紋
+      for (let x = 64; x < 1024; x += 170) {
+        ctx.strokeStyle = '#1d4ed8'; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.moveTo(x - 85, 290); ctx.bezierCurveTo(x - 30, 210, x + 30, 360, x + 85, 290); ctx.stroke();
+        // 蓮花朵
+        for (let p = 0; p < 8; p++) {
+          const ang = (p * Math.PI) / 4;
+          ctx.fillStyle = p % 2 === 0 ? '#1e40af' : '#2563eb';
+          ctx.beginPath();
+          ctx.ellipse(x + Math.cos(ang) * 28, 285 + Math.sin(ang) * 28, 16, 9, ang, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = '#f8fafc'; ctx.beginPath(); ctx.arc(x, 285, 11, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#1e3a8a'; ctx.beginPath(); ctx.arc(x, 285, 5, 0, Math.PI * 2); ctx.fill();
+      }
+      // 底座仰蓮瓣
+      ctx.strokeStyle = '#1e3a8a'; ctx.lineWidth = 4;
+      for (let x = 0; x < 1024; x += 64) {
+        ctx.beginPath();
+        ctx.moveTo(x + 4, 444); ctx.quadraticCurveTo(x + 32, 376, x + 60, 444);
+        ctx.stroke();
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      return tex;
+    }
+
+    function init3D() {
+      if (typeof THREE === 'undefined') {
+        document.getElementById('stageBadge').textContent = '⚠️ 無法載入 Three.js（請連線或下載 three.min.js 到同資料夾）';
+        return;
+      }
+
+      scene = new THREE.Scene();
+      camera = new THREE.PerspectiveCamera(40, mount.clientWidth / mount.clientHeight, 0.1, 50);
+      camera.position.set(0, 1.35, 5.2);
+      camera.lookAt(0, 0.1, 0);
+
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.setSize(mount.clientWidth, mount.clientHeight);
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.15;
+      mount.appendChild(renderer.domElement);
+
+      // 環境反射貼圖（讓青銅金屬與青花瓷釉面有真實反光）
+      try {
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        scene.environment = pmrem.fromEquirectangular(makeEnvTexture()).texture;
+      } catch(e) {}
+
+      // 博物館燈光
+      scene.add(new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.75));
+      keyLight = new THREE.DirectionalLight(0xfff7ed, 1.5);
+      keyLight.position.set(4, 6, 5);
+      scene.add(keyLight);
+
+      const rimLight = new THREE.DirectionalLight(0x60a5fa, 0.9);
+      rimLight.position.set(-5, 3, -4);
+      scene.add(rimLight);
+
+      goldLight = new THREE.PointLight(0xfacc15, 0, 12);
+      goldLight.position.set(0, 2.2, 2.0);
+      scene.add(goldLight);
+
+      // 共用旋轉展台
+      turntable = new THREE.Group();
+      scene.add(turntable);
+
+      // 黑色石材底座
+      const pedMat = new THREE.MeshStandardMaterial({ color: 0x18202c, metalness: 0.35, roughness: 0.55 });
+      const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.9, 0.24, 48), pedMat);
+      pedestal.position.y = -1.42;
+      turntable.add(pedestal);
+      const pedRing = new THREE.Mesh(
+        new THREE.TorusGeometry(1.76, 0.025, 12, 64),
+        new THREE.MeshStandardMaterial({ color: 0xca8a04, metalness: 0.85, roughness: 0.3 })
+      );
+      pedRing.rotation.x = Math.PI / 2; pedRing.position.y = -1.3;
+      turntable.add(pedRing);
+
+      buildBronzeDing();
+      buildWoodExcavation();
+      buildPorcelainVase();
+
+      // 滑鼠／觸控旋轉操作
+      const el = document.getElementById('stage3d');
+      el.addEventListener('pointerdown', (e) => { isDragging = true; lastX = e.clientX; lastY = e.clientY; });
+      window.addEventListener('pointerup', () => { isDragging = false; });
+      window.addEventListener('pointermove', (e) => {
+        if (!isDragging) return;
+        targetYaw += (e.clientX - lastX) * 0.01;
+        targetPitch = Math.max(-0.25, Math.min(0.65, targetPitch + (e.clientY - lastY) * 0.008));
+        lastX = e.clientX; lastY = e.clientY;
+      });
+
+      window.addEventListener('resize', () => {
+        if (!mount.clientWidth) return;
+        camera.aspect = mount.clientWidth / mount.clientHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(mount.clientWidth, mount.clientHeight);
+      });
+
+      animate3D();
+    }
+
+    // ---------------- 文物 A：3D 青銅鼎 ----------------
+    function buildBronzeDing() {
+      bronzeGroup = new THREE.Group();
+      turntable.add(bronzeGroup);
+
+      const bumpTex = makeBronzeTexture();
+      const bodyMat = new THREE.MeshStandardMaterial({
+        color: 0x2c6151, metalness: 0.18, roughness: 0.9,
+        bumpMap: bumpTex, bumpScale: 0.045, side: THREE.DoubleSide
+      });
+      bronzeMats.push(bodyMat);
+
+      // 鼎身 Lathe 輪廓
+      const pts = [
+        new THREE.Vector2(0.01, -0.32), new THREE.Vector2(0.45, -0.30),
+        new THREE.Vector2(0.84, -0.10), new THREE.Vector2(0.95, 0.25),
+        new THREE.Vector2(0.90, 0.58),  new THREE.Vector2(1.04, 0.68),
+        new THREE.Vector2(1.04, 0.76),  new THREE.Vector2(0.86, 0.74),
+        new THREE.Vector2(0.80, 0.52)
+      ];
+      const cauldron = new THREE.Mesh(new THREE.LatheGeometry(pts, 48), bodyMat);
+      bronzeGroup.add(cauldron);
+
+      // 饕餮腰帶環
+      const band = new THREE.Mesh(new THREE.TorusGeometry(0.94, 0.055, 16, 48), bodyMat);
+      band.rotation.x = Math.PI / 2; band.position.y = 0.24;
+      bronzeGroup.add(band);
+
+      // 三足（120 度對稱）
+      for (let i = 0; i < 3; i++) {
+        const ang = (i * Math.PI * 2) / 3 + Math.PI / 6;
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.085, 1.15, 20), bodyMat);
+        leg.position.set(Math.cos(ang) * 0.60, -0.74, Math.sin(ang) * 0.60);
+        leg.rotation.z = -Math.cos(ang) * 0.14;
+        leg.rotation.x = Math.sin(ang) * 0.14;
+        bronzeGroup.add(leg);
+
+        const knee = new THREE.Mesh(new THREE.SphereGeometry(0.145, 16, 16), bodyMat);
+        knee.position.set(Math.cos(ang) * 0.66, -0.30, Math.sin(ang) * 0.66);
+        bronzeGroup.add(knee);
+      }
+
+      // 雙立耳
+      [-1, 1].forEach(side => {
+        const ear = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.065, 14, 24, Math.PI), bodyMat);
+        ear.position.set(side * 0.86, 0.74, 0);
+        bronzeGroup.add(ear);
+      });
+
+      // 附著於鼎表的立體銅鏽塊（隨溫升逐一剝落消失）
+      const rustMat = new THREE.MeshStandardMaterial({ color: 0x3b806a, roughness: 0.96, metalness: 0.05 });
+      const rustGeo = new THREE.DodecahedronGeometry(0.11, 0);
+      for (let i = 0; i < 55; i++) {
+        const m = new THREE.Mesh(rustGeo, rustMat);
+        const theta = Math.random() * Math.PI * 2;
+        const y = -0.25 + Math.random() * 0.92;
+        const r = 0.86 + Math.sin((y + 0.3) * 2.2) * 0.11;
+        m.position.set(Math.cos(theta) * r, y, Math.sin(theta) * r);
+        m.scale.set(1.1, 0.55, 1.1);
+        m.rotation.set(Math.random()*3, Math.random()*3, Math.random()*3);
+        m.userData = { threshold: Math.random() * 0.92, basePos: m.position.clone() };
+        bronzeGroup.add(m);
+        rustFlecks.push(m);
+      }
+
+      // 金光粒子光環（除鏽完成時點亮）
+      const pCount = 90;
+      const pPos = new Float32Array(pCount * 3);
+      for (let i = 0; i < pCount; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const rad = 1.0 + Math.random() * 0.9;
+        pPos[i*3] = Math.cos(a) * rad;
+        pPos[i*3+1] = -1.1 + Math.random() * 2.5;
+        pPos[i*3+2] = Math.sin(a) * rad;
+      }
+      const pGeo = new THREE.BufferGeometry();
+      pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+      goldParticles = new THREE.Points(pGeo, new THREE.PointsMaterial({
+        color: 0xfef08a, size: 0.085, transparent: true, opacity: 0
+      }));
+      bronzeGroup.add(goldParticles);
+
+      goldHalo = new THREE.Mesh(
+        new THREE.RingGeometry(1.25, 1.65, 48),
+        new THREE.MeshBasicMaterial({ color: 0xfde047, side: THREE.DoubleSide, transparent: true, opacity: 0 })
+      );
+      goldHalo.position.set(0, 0.25, -0.5);
+      bronzeGroup.add(goldHalo);
+    }
+
+    // ---------------- 文物 B：3D 古木雕＋立體鏟子出土 ----------------
+    function buildWoodExcavation() {
+      woodGroup = new THREE.Group();
+      woodGroup.visible = false;
+      turntable.add(woodGroup);
+
+      // 古木雕牌位本體
+      const woodMat = new THREE.MeshStandardMaterial({
+        map: makeWoodTexture(), roughness: 0.62, metalness: 0.08
+      });
+      woodRelicMesh = new THREE.Group();
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(1.18, 1.78, 0.26), woodMat);
+      woodRelicMesh.add(slab);
+      // 頂部雕飾冠蓋與底座榫頭
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.58, 0.34, 6), woodMat);
+      cap.position.y = 1.04; woodRelicMesh.add(cap);
+      const goldEmblem = new THREE.Mesh(
+        new THREE.TorusGeometry(0.26, 0.04, 12, 32),
+        new THREE.MeshStandardMaterial({ color: 0xeab308, metalness: 0.85, roughness: 0.25 })
+      );
+      goldEmblem.position.z = 0.14; woodRelicMesh.add(goldEmblem);
+      woodRelicMesh.position.y = -0.85;
+      woodGroup.add(woodRelicMesh);
+
+      // 3D 覆蓋土丘（球體變形＋石塊）
+      soilMound = new THREE.Group();
+      const moundGeo = new THREE.SphereGeometry(1.48, 24, 18, 0, Math.PI * 2, 0, Math.PI * 0.55);
+      const posAttr = moundGeo.attributes.position;
+      for (let i = 0; i < posAttr.count; i++) {
+        const y = posAttr.getY(i);
+        if (y > 0.05) {
+          posAttr.setXYZ(
+            i,
+            posAttr.getX(i) * (0.92 + Math.random() * 0.16),
+            y * (0.85 + Math.random() * 0.25),
+            posAttr.getZ(i) * (0.92 + Math.random() * 0.16)
+          );
+        }
+      }
+      moundGeo.computeVertexNormals();
+      const soilMat = new THREE.MeshStandardMaterial({ color: 0x543822, roughness: 0.98, metalness: 0.02 });
+      const moundMesh = new THREE.Mesh(moundGeo, soilMat);
+      soilMound.add(moundMesh);
+      // 散落小土塊
+      for (let i = 0; i < 14; i++) {
+        const clod = new THREE.Mesh(new THREE.DodecahedronGeometry(0.12 + Math.random()*0.1, 0), soilMat);
+        const a = Math.random() * Math.PI * 2, r = 0.6 + Math.random() * 0.85;
+        clod.position.set(Math.cos(a)*r, 0.12 + Math.random()*0.35, Math.sin(a)*r);
+        soilMound.add(clod);
+      }
+      soilMound.position.y = -1.3;
+      woodGroup.add(soilMound);
+
+      // 3D 考古小鏟子
+      shovelGroup = new THREE.Group();
+      const handleMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.7 });
+      const metalMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.85, roughness: 0.28 });
+      const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.055, 1.35, 12), handleMat);
+      handle.position.y = 0.55; shovelGroup.add(handle);
+      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.42, 12), handleMat);
+      grip.rotation.z = Math.PI / 2; grip.position.y = 1.22; shovelGroup.add(grip);
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.52, 0.05), metalMat);
+      blade.position.set(0, -0.22, 0.03); blade.rotation.x = 0.18; shovelGroup.add(blade);
+      shovelGroup.position.set(1.15, 0.45, 0.65);
+      shovelGroup.rotation.set(0.2, -0.4, 0.62);
+      shovelGroup.visible = false;
+      woodGroup.add(shovelGroup);
+
+      // 挖土飛濺土粒池
+      const dirtGeo = new THREE.DodecahedronGeometry(0.07, 0);
+      for (let i = 0; i < 18; i++) {
+        const p = new THREE.Mesh(dirtGeo, soilMat);
+        p.visible = false;
+        p.userData = { vel: new THREE.Vector3(), life: 0 };
+        woodGroup.add(p);
+        dirtParticles.push(p);
+      }
+    }
+
+    // ---------------- 文物 C：3D 16片青花瓷碎片重組／物理炸裂 ----------------
+    function buildPorcelainVase() {
+      porcelainGroup = new THREE.Group();
+      porcelainGroup.visible = false;
+      turntable.add(porcelainGroup);
+
+      const tex = makePorcelainTexture();
+      const vaseMat = new THREE.MeshStandardMaterial({
+        map: tex, roughness: 0.14, metalness: 0.08, side: THREE.DoubleSide
+      });
+
+      // 青花瓷經典梅瓶／賞瓶輪廓 (y: -1.25 ~ +1.28)
+      const rawPts = [
+        [0.01, -1.25], [0.56, -1.25], [0.60, -1.14], [0.53, -0.92],
+        [0.70, -0.52], [0.95, -0.05], [0.96, 0.28],  [0.78, 0.58],
+        [0.42, 0.80],  [0.34, 1.00],  [0.37, 1.16],  [0.47, 1.26], [0.42, 1.28]
+      ];
+      const minY = -1.25, maxY = 1.28;
+      const bands = [[0,3], [3,6], [6,9], [9,12]]; // 4 層 × 4 象限 = 16 片無縫曲面碎片
+      const sectors = 4;
+
+      bands.forEach(([sIdx, eIdx], b) => {
+        const subPts = rawPts.slice(sIdx, eIdx + 1).map(([x, y]) => new THREE.Vector2(x, y));
+        for (let s = 0; s < sectors; s++) {
+          const phiStart = (s / sectors) * Math.PI * 2;
+          const phiLen = (1 / sectors) * Math.PI * 2;
+          const geo = new THREE.LatheGeometry(subPts, 10, phiStart, phiLen);
+
+          // 重新映射 UV，讓 16 片拼回完整花瓶時青花紋路 100% 連續無接縫
+          const pos = geo.attributes.position;
+          const uv = geo.attributes.uv;
+          const center = new THREE.Vector3();
+          for (let i = 0; i < pos.count; i++) {
+            const vx = pos.getX(i), vy = pos.getY(i), vz = pos.getZ(i);
+            center.x += vx; center.y += vy; center.z += vz;
+            const uOrig = uv.getX(i);
+            uv.setXY(i, (phiStart + uOrig * phiLen) / (Math.PI * 2), (vy - minY) / (maxY - minY));
+          }
+          center.divideScalar(pos.count);
+          geo.translate(-center.x, -center.y, -center.z); // 幾何歸心，讓每片繞自身旋轉
+
+          const mesh = new THREE.Mesh(geo, vaseMat);
+          const dir = center.clone().normalize();
+          const scatterPos = center.clone().add(
+            new THREE.Vector3(dir.x * (1.1 + Math.random()*0.6), (b - 1.5) * 0.45 + (Math.random()-0.5)*0.4, dir.z * (1.1 + Math.random()*0.6))
+          );
+          const scatterRot = new THREE.Euler((Math.random()-0.5)*2.2, (Math.random()-0.5)*2.2, (Math.random()-0.5)*2.2);
+
+          mesh.position.copy(scatterPos);
+          mesh.rotation.copy(scatterRot);
+          mesh.userData = {
+            homePos: center.clone(),
+            scatterPos, scatterRot,
+            vel: new THREE.Vector3(),
+            angVel: new THREE.Vector3(),
+            phase: Math.random() * Math.PI * 2
+          };
+          porcelainGroup.add(mesh);
+          porcelainShards.push(mesh);
+        }
+      });
+    }
+
+    // ---------------- 3D 即時主動畫迴圈 (60 FPS) ----------------
+    const colRust = new THREE.Color(0x2c6151);
+    const colMid  = new THREE.Color(0x8a6d28);
+    const colGold = new THREE.Color(0xe6be4c);
+    const colTmp  = new THREE.Color();
+    let clock = typeof THREE !== 'undefined' ? new THREE.Clock() : null;
+
+    function animate3D() {
+      requestAnimationFrame(animate3D);
+      const dt = Math.min(0.05, clock.getDelta());
+      const elapsed = clock.elapsedTime;
+
+      // 展台緩慢自動旋轉＋滑鼠拖曳阻尼
+      if (!isDragging) targetYaw += 0.25 * dt;
+      turntable.rotation.y += (targetYaw - turntable.rotation.y) * 0.1;
+      turntable.rotation.x += (targetPitch - turntable.rotation.x) * 0.1;
+
+      // 碎裂鏡頭震動
+      if (cameraShake > 0.005) {
+        camera.position.x = (Math.random() - 0.5) * cameraShake;
+        camera.position.y = 1.35 + (Math.random() - 0.5) * cameraShake;
+        cameraShake *= 0.88;
+      } else {
+        camera.position.x = 0; camera.position.y = 1.35;
+      }
+
+      // === 1. 更新青銅鼎 3D 除鏽與金光 ===
+      const r0 = progress[0] / 100;
+      if (bronzeMats.length) {
+        const m = bronzeMats[0];
+        if (r0 < 0.5) colTmp.copy(colRust).lerp(colMid, r0 * 2);
+        else colTmp.copy(colMid).lerp(colGold, (r0 - 0.5) * 2);
+        m.color.copy(colTmp);
+        m.metalness = 0.18 + r0 * 0.74;
+        m.roughness = 0.90 - r0 * 0.68;
+        m.emissive.setHex(completed[0] ? 0x6b4705 : 0x000000);
+        m.emissiveIntensity = completed[0] ? (0.35 + Math.sin(elapsed * 4) * 0.15) : 0;
+      }
+      rustFlecks.forEach(f => {
+        const s = Math.max(0, 1 - Math.max(0, (r0 - f.userData.threshold) * 5));
+        f.scale.set(1.1 * s, 0.55 * s, 1.1 * s);
+        f.visible = s > 0.02;
+      });
+      if (goldParticles) {
+        goldParticles.material.opacity = completed[0] ? 0.9 : Math.max(0, (r0 - 0.7) * 2.5);
+        goldParticles.rotation.y = elapsed * 0.6;
+        goldHalo.material.opacity = completed[0] ? (0.32 + Math.sin(elapsed * 3) * 0.12) : 0;
+        goldHalo.rotation.z = elapsed * 0.5;
+      }
+      goldLight.intensity = (activeArt === 0 && completed[0]) ? (2.8 + Math.sin(elapsed * 5) * 0.6) : 0;
+
+      // === 2. 更新古木雕與 3D 鏟子挖掘 ===
+      const r1 = progress[1] / 100;
+      woodRelicMesh.position.y = -0.85 + r1 * 0.95;
+      soilMound.scale.set(1 - r1 * 0.22, Math.max(0.03, 1 - r1 * 0.96), 1 - r1 * 0.22);
+      soilMound.visible = r1 < 0.98;
+
+      const diggingNow = (activeArt === 1 && isActivelyRising && !completed[1]);
+      shovelGroup.visible = diggingNow;
+      if (diggingNow) {
+        const swing = Math.sin(elapsed * 9.5);
+        shovelGroup.position.set(1.05 - Math.max(0, swing) * 0.55, 0.25 - swing * 0.35, 0.55);
+        shovelGroup.rotation.z = 0.65 + swing * 0.55;
+        playWoodDig();
+        // 噴射立體土塊
+        if (Math.random() < 0.35) {
+          const p = dirtParticles.find(d => d.userData.life <= 0);
+          if (p) {
+            p.visible = true;
+            p.position.set(0.35 + (Math.random()-0.5)*0.3, -0.5, 0.35);
+            p.userData.vel.set(0.9 + Math.random()*1.2, 2.2 + Math.random()*1.4, (Math.random()-0.5)*1.6);
+            p.userData.life = 1.0;
+          }
+        }
+      }
+      dirtParticles.forEach(p => {
+        if (p.userData.life > 0) {
+          p.userData.vel.y -= 7.5 * dt;
+          p.position.addScaledVector(p.userData.vel, dt);
+          p.rotation.x += 6 * dt; p.rotation.y += 5 * dt;
+          p.userData.life -= dt * 1.1;
+          if (p.userData.life <= 0 || p.position.y < -1.3) { p.visible = false; p.userData.life = 0; }
+        }
+      });
+
+      // === 3. 更新 3D 青花瓷 16 片碎片拼合或物理炸裂 ===
+      const r2 = progress[2] / 100;
+      if (porcelainShattered) {
+        porcelainShards.forEach(s => {
+          s.userData.vel.y -= 9.5 * dt; // 重力
+          s.position.addScaledVector(s.userData.vel, dt);
+          s.rotation.x += s.userData.angVel.x * dt;
+          s.rotation.y += s.userData.angVel.y * dt;
+          s.rotation.z += s.userData.angVel.z * dt;
+          // 撞擊展台地面彈跳
+          if (s.position.y < -1.16) {
+            s.position.y = -1.16;
+            s.userData.vel.y *= -0.38;
+            s.userData.vel.x *= 0.80;
+            s.userData.vel.z *= 0.80;
+            s.userData.angVel.multiplyScalar(0.82);
+          }
+        });
+      } else {
+        const ease = 1 - Math.pow(1 - r2, 2.4); // 磁吸加速拼合手感
+        porcelainShards.forEach(s => {
+          const floatY = (1 - ease) * Math.sin(elapsed * 2.2 + s.userData.phase) * 0.08;
+          const targetP = s.userData.scatterPos.clone().lerp(s.userData.homePos, ease);
+          targetP.y += floatY;
+          s.position.lerp(targetP, 0.16);
+          s.rotation.x += (s.userData.scatterRot.x * (1 - ease) - s.rotation.x) * 0.16;
+          s.rotation.y += (s.userData.scatterRot.y * (1 - ease) - s.rotation.y) * 0.16;
+          s.rotation.z += (s.userData.scatterRot.z * (1 - ease) - s.rotation.z) * 0.16;
+        });
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    // ================= 4. 介面切換、碎裂觸發與 UI 更新 =================
+    const FSR_SCALE = 1023;   // FSR_Delta 最大值（Uno 10-bit ADC）
+    function getCfg() {
+      const fsrLim = Math.max(50, parseFloat(document.getElementById('cfgFsr').value) || 550);
+      document.getElementById('lblFsrMax').textContent = fsrLim;
+      document.getElementById('fsrLimitLine').style.left = `${Math.min(99, (fsrLim / FSR_SCALE) * 100)}%`;
+      return {
+        dtTargets: [
+          Math.max(0.3, parseFloat(document.getElementById('cfgDt0').value) || 0.8),
+          Math.max(0.3, parseFloat(document.getElementById('cfgDt1').value) || 2.6),
+          Math.max(0.3, parseFloat(document.getElementById('cfgDt2').value) || 1.5)
+        ],
+        fsrLimit: fsrLim,
+        fingerThr: parseFloat(document.getElementById('cfgFinger').value) || 29
+
+      };
+    }
+
+    function selectArtifact(idx) {
+      activeArt = idx;
+      [0, 1, 2].forEach(i => {
+        document.getElementById('tab' + i).classList.toggle('active', i === idx);
+        document.getElementById('sBox' + i).classList.toggle('highlight', i === idx);
+      });
+      if (bronzeGroup) {
+        bronzeGroup.visible = (idx === 0);
+        woodGroup.visible = (idx === 1);
+        porcelainGroup.visible = (idx === 2);
+      }
+      document.getElementById('hintBox').innerHTML = hints[idx];
+      updateUI();
+    }
+
+    function resetArtifactState() {
+      progress = [0, 0, 0]; completed = [false, false, false]; porcelainShattered = false;
+      plateauDone = [false, false, false];
+      [0, 1, 2].forEach(i => document.getElementById('tab' + i).classList.remove('done'));
+      document.getElementById('shatterBanner').classList.remove('show');
+      document.getElementById('stage3d').classList.remove('gold-glow', 'shatter-flash');
+      updateUI();
+    }
+
+    function repairAfterShatter() {
+      porcelainShattered = false; progress[2] = 0; completed[2] = false; plateauDone[2] = false;
+      document.getElementById('tab2').classList.remove('done');
+      document.getElementById('shatterBanner').classList.remove('show');
+      document.getElementById('stage3d').classList.remove('shatter-flash');
+      updateUI();
+    }
+
+    function triggerPorcelainShatter() {
+      if (porcelainShattered) return;
+      porcelainShattered = true; progress[2] = 0; completed[2] = false; plateauDone[2] = false;
+      selectArtifact(2);
+      playShatterSound();
+      cameraShake = 0.42;
+
+      document.getElementById('stage3d').classList.remove('gold-glow');
+      document.getElementById('stage3d').classList.add('shatter-flash');
+      document.getElementById('shatterBanner').classList.add('show');
+
+      // 給 16 片 3D 碎片爆炸初速與翻滾角速度
+      porcelainShards.forEach(s => {
+        const out = s.position.clone().normalize();
+        s.userData.vel.set(
+          out.x * (2.4 + Math.random() * 2.2) + (Math.random() - 0.5) * 1.4,
+          2.0 + Math.random() * 2.6,
+          out.z * (2.4 + Math.random() * 2.2) + (Math.random() - 0.5) * 1.4
+        );
+        s.userData.angVel.set((Math.random()-0.5)*14, (Math.random()-0.5)*14, (Math.random()-0.5)*14);
+      });
+      updateUI();
+    }
+
+    function updateUI() {
+      const p = progress[activeArt];
+      const stage = document.getElementById('stage3d');
+      const badge = document.getElementById('stageBadge');
+      document.getElementById('progPct').textContent = `${Math.round(p)}%`;
+      document.getElementById('progBar').style.width = `${p}%`;
+      stage.classList.toggle('gold-glow', completed[activeArt] && !porcelainShattered);
+
+      if (activeArt === 0) {
+        document.getElementById('progLabel').textContent = '🏺 3D 青銅鼎除鏽進度';
+        badge.textContent = completed[0] ? '✨ 青銅鼎已恢復輝煌金光！' : (isActivelyRising ? '🔥 體溫除鏽中，銅鏽剝落...' : '請觸摸鋁片喚醒青銅鼎');
+      } else if (activeArt === 1) {
+        document.getElementById('progLabel').textContent = '🪵 3D 古木雕出土進度';
+        badge.textContent = completed[1] ? '✨ 古木雕已完整出土！' : (isActivelyRising ? '⛏️ 3D 考古鏟挖掘中...' : '請觸摸木頭啟動挖掘');
+      } else {
+        document.getElementById('progLabel').textContent = '🫖 3D 青花瓷重組進度（請勿重壓）';
+        badge.textContent = porcelainShattered ? '💥 青花瓷已碎裂' : (completed[2] ? '✨ 3D 青花瓷完美重組！' : (isActivelyRising ? '🪄 16 片碎片磁吸拼合中...' : '請輕觸不鏽鋼拼合青花瓷'));
+      }
+    }
+
+    // ================= 5. 右側 2D 感測曲線繪圖 =================
+    const MAX_PTS = 160;
+    const histT = [[], [], [], []], histFsr = [];
+
+    function drawNtcChart() {
+      const c = document.getElementById('ntcCanvas'), ctx = c.getContext('2d');
+      const W = c.width, H = c.height;
+      ctx.clearRect(0, 0, W, H);
+      let minV = 22, maxV = 34;
+      const all = histT.flat().filter(v => v !== null);
+      if (all.length) { minV = Math.floor(Math.min(22, ...all) - 0.8); maxV = Math.ceil(Math.max(32, ...all) + 0.8); }
+
+      ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1; ctx.fillStyle = '#64748b'; ctx.font = '11px monospace';
+      for (let i = 0; i <= 4; i++) {
+        const y = 14 + ((H - 28) * i) / 4;
+        ctx.beginPath(); ctx.moveTo(36, y); ctx.lineTo(W - 8, y); ctx.stroke();
+        ctx.fillText((maxV - ((maxV - minV) * i) / 4).toFixed(0) + '°', 4, y + 4);
+      }
+      const colors = ['#38bdf8', '#f59e0b', '#a78bfa', '#10b981'];
+      histT.forEach((arr, ch) => {
+        ctx.beginPath(); ctx.strokeStyle = colors[ch]; ctx.lineWidth = ch === 3 ? 1.3 : 2.1;
+        ctx.setLineDash(ch === 3 ? [4, 4] : []);
+        let started = false;
+        arr.forEach((v, idx) => {
+          if (v === null) return;
+          const x = 36 + ((W - 44) * idx) / (MAX_PTS - 1);
+          const y = 14 + ((maxV - v) / (maxV - minV)) * (H - 28);
+          if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+      });
+      ctx.setLineDash([]);
+    }
+
+    function drawFsrChart(limit) {
+      const c = document.getElementById('fsrCanvas'), ctx = c.getContext('2d');
+      const W = c.width, H = c.height;
+      ctx.clearRect(0, 0, W, H);
+      const maxF = Math.max(FSR_SCALE, limit + 50);
+      const limY = 8 + ((maxF - limit) / maxF) * (H - 16);
+      ctx.strokeStyle = 'rgba(239, 68, 68, 0.85)'; ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]);
+      ctx.beginPath(); ctx.moveTo(36, limY); ctx.lineTo(W - 8, limY); ctx.stroke();
+      ctx.setLineDash([]); ctx.fillStyle = '#f87171'; ctx.font = '10px monospace'; ctx.fillText(limit, 4, limY + 3);
+
+      ctx.beginPath(); ctx.strokeStyle = '#10b981'; ctx.lineWidth = 2;
+      histFsr.forEach((v, idx) => {
+        const x = 36 + ((W - 44) * idx) / (MAX_PTS - 1);
+        const y = 8 + ((maxF - Math.min(maxF, v)) / maxF) * (H - 16);
+        if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    }
+
+    // ================= 5.5 手指 NTC：按住到門檻溫度就提示放開 =================
+    // 狀態：idle 待按 → warming 按住升溫中 → ready 已超過門檻（提示放開）
+    //       → done 已放開、記下 Ts；若在門檻前就放開 → early
+    let fState = 'idle', fBase = null, fPeak = 0, fMinSince = 99, fStateAt = 0, lastFingerTs = null;
+    const fHist = [];
+    function fingerValid(t) { return Number.isFinite(t) && t > -100 && t < 60; }
+
+    function playFingerReady() {
+      try {
+        ensureAudio();
+        const now = audioCtx.currentTime;
+        [659.25, 987.77].forEach((f, i) => {
+          const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(f, now + i * 0.13);
+          gain.gain.setValueAtTime(0.13, now + i * 0.13);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.13 + 0.45);
+          osc.connect(gain); gain.connect(audioCtx.destination);
+          osc.start(now + i * 0.13); osc.stop(now + i * 0.13 + 0.5);
+        });
+      } catch(e) {}
+    }
+
+    function setFingerState(s, timeMs, t) {
+      fState = s; fStateAt = timeMs; fMinSince = t;
+      if (s === 'ready') playFingerReady();
+    }
+
+    function updateFinger(timeMs, t, thr) {
+      const strip = document.getElementById('fingerStrip');
+      const icon = document.getElementById('fIcon'), msg = document.getElementById('fMsg');
+      const sub = document.getElementById('fSub'), temp = document.getElementById('fTemp');
+      const bar = document.getElementById('fBar');
+      if (!fingerValid(t)) {
+        strip.className = 'finger-strip';
+        icon.textContent = '🔌'; msg.textContent = '手指 NTC 未接';
+        sub.textContent = '檢查 ADS1115 A3 的 NTC 接線'; temp.textContent = '-- °C'; bar.style.width = '0%';
+        return;
+      }
+
+      // 近 1.5 秒的升溫速率（°C/s），Arduino 重開機時間歸零就清掉
+      if (fHist.length && timeMs < fHist[fHist.length - 1][0]) fHist.length = 0;
+      fHist.push([timeMs, t]);
+      while (fHist.length > 2 && timeMs - fHist[0][0] > 1500) fHist.shift();
+      const span = (timeMs - fHist[0][0]) / 1000;
+      const slope = span > 0.4 ? (t - fHist[0][1]) / span : 0;
+
+      if (fBase === null) fBase = t;
+      if (fState === 'idle') fBase = Math.min(t, fBase + 0.003);  // 沒按時慢慢跟上室溫
+      fMinSince = Math.min(fMinSince, t);
+      const rising = slope > 0.04;
+      const falling = slope < -0.03;
+
+      if (fState === 'idle') {
+        if (t >= thr && rising) setFingerState('ready', timeMs, t);
+        else if (rising && t > fBase + 0.3) setFingerState('warming', timeMs, t);
+        fPeak = t;
+      } else if (fState === 'warming') {
+        fPeak = Math.max(fPeak, t);
+        if (t >= thr) setFingerState('ready', timeMs, t);
+        else if (falling && t < fPeak - 0.25) setFingerState('early', timeMs, t);
+      } else if (fState === 'ready') {
+        fPeak = Math.max(fPeak, t);
+        if (falling && t < fPeak - 0.25) { lastFingerTs = fPeak; fingerTsAt = timeMs; setFingerState('done', timeMs, t); }
+      } else {  // done / early
+        if (rising && t > fMinSince + 0.3) { fPeak = t; setFingerState(t >= thr ? 'ready' : 'warming', timeMs, t); }
+        else if (timeMs - fStateAt > 12000) setFingerState('idle', timeMs, t);
+      }
+
+      const frac = Math.max(0, Math.min(1, (t - fBase) / Math.max(0.5, thr - fBase)));
+      strip.className = 'finger-strip ' + fState;
+      temp.textContent = `${t.toFixed(1)} °C`;
+      if (fState === 'idle') {
+        icon.textContent = '👆';
+        msg.textContent = '先用食指指腹按住「手指 NTC」量體溫';
+        sub.textContent = `超過 ${thr} °C 會提示你放開` + (lastFingerTs !== null ? `（上次量到 ${lastFingerTs.toFixed(1)} °C）` : '');
+        bar.style.width = `${frac * 100}%`;
+      } else if (fState === 'warming') {
+        const left = thr - t;
+        const eta = slope > 0.02 ? left / slope : Infinity;
+        icon.textContent = '⏳';
+        msg.textContent = '請繼續按住，還不要放開';
+        sub.textContent = `還差 ${left.toFixed(1)} °C` + (eta < 120 ? `，大約再 ${Math.ceil(eta)} 秒` : '');
+        bar.style.width = `${frac * 100}%`;
+      } else if (fState === 'ready') {
+        icon.textContent = '✅';
+        msg.textContent = `已超過 ${thr} °C，可以放開了！`;
+        sub.textContent = '放開後就可以去摸材質';
+        bar.style.width = '100%';
+      } else if (fState === 'done') {
+        icon.textContent = '🖐️';
+        msg.textContent = `已量到手指溫度 Ts = ${lastFingerTs.toFixed(1)} °C`;
+        sub.textContent = '現在可以去摸材質了';
+        bar.style.width = '100%';
+      } else {
+        icon.textContent = '⚠️';
+        msg.textContent = `放開太早了（只到 ${fPeak.toFixed(1)} °C）`;
+        sub.textContent = `請重新按住，直到超過 ${thr} °C`;
+        bar.style.width = `${Math.max(0, Math.min(1, (fPeak - fBase) / Math.max(0.5, thr - fBase))) * 100}%`;
+      }
+    }
+
+    // ================= 5.6 每次觸摸的冷感指數量測（對應構想書第八節） =================
+    // 偵測：某片材質 1 秒內升溫 ≥ 0.08 °C，且另外兩片平均升溫 < 它的 30%（排除電源抖動同時跳）
+    // 完成：接觸後每秒取一次讀值（1 秒平均），連續 3 次讀值的變化 < 0.03 °C（持平），或按住滿 10 秒
+    // 觸摸前那片材質要回到室溫基線（步驟 2 記下的溫度）+0.3 °C 以內，否則 Tm 偏高、這次不算
+    // Tm = 接觸前 0.5–5 秒平均；Tc = 接觸後 3–6 秒平均（6 秒內就持平時改用持平溫度）；ΔT = Tc − Tm
+    const MATS = [
+      { name: '鋁片',   short: '鋁', e: 23958, color: '#38bdf8' },
+      { name: '木頭',   short: '木', e: 378,   color: '#f59e0b' },
+      { name: '不鏽鋼', short: '鋼', e: 7999,  color: '#a78bfa' },
+    ];
+    const E_SKIN = 1100, TS_DEFAULT = 34.0;
+    const theoryI = (m) => 100 * m.e / (m.e + E_SKIN);
+    const tBuf = [[], [], []];
+    const touch = [0, 1, 2].map(() => ({ state: 'idle', onset: 0, Tm: 0, readyAt: 0, max1: -99,
+      reads: [], lastReadAt: 0, spread: NaN, result: null, hintAt: -1e9, warmBy: 0 }));
+    let plateauDone = [false, false, false]; // 本位體驗者：該材質已按到溫度持平（步驟才算完成）
+    const RELEASE_DROP = 0.12;               // 1 秒平均比最高點低這麼多 → 判定手已放開
+    const PLATEAU_N = 3, PLATEAU_LIMIT = 0.03;  // 連續 3 次每秒讀值，變化 < 0.03 °C → 持平
+    const HOLD_MAX_MS = 10000;               // 或按住滿 10 秒就算完成（不必等到持平）
+    const WARM_TOL = 0.3;                    // 觸摸前材質要回到室溫基線 +0.3 °C 以內才算數
+    let selectedMat = null;                  // 步驟 4–6 目前點選的材質（0 鋁、1 木、2 不鏽鋼）
+    let step2At = null, fingerTsAt = null;   // 步驟 2 完成時間、手指 Ts 量到的時間（確認順序用）
+    let visit = [null, null, null];          // 本位體驗者每種材質最近一次 { dT, Tm }
+    const allRuns = [[], [], []];            // 所有體驗者的 I（算平均用）
+    let rowsSeen = 0, lastRowMs = null, fingerSkipped = false;
+    let visitorNo = 1;
+    const touchLog = [];                     // 每次觸摸的量測結果（匯出 CSV 時附在檔尾）
+    const visitorTs = {};                    // 每位體驗者量到的 Ts
+    const stepDone = [false, false, false, false, false, false, false];
+
+    function curTs() { return lastFingerTs !== null ? lastFingerTs : TS_DEFAULT; }
+    function coldIndex(dT, Tm, Ts) {
+      const span = Ts - Tm;
+      if (!(span > 1)) return NaN;          // Ts 太接近室溫，沒辦法算
+      return Math.max(0, Math.min(100, 100 * (1 - dT / span)));
+    }
+    function meanIn(buf, t0, t1) {
+      let s = 0, n = 0;
+      for (const [t, v] of buf) if (t >= t0 && t <= t1) { s += v; n++; }
+      return n ? s / n : NaN;
+    }
+    function valueAt(buf, tq) {              // 時間 ≤ tq 的最後一筆
+      for (let k = buf.length - 1; k >= 0; k--) if (buf[k][0] <= tq) return buf[k][1];
+      return buf.length ? buf[0][1] : NaN;
+    }
+
+    function updateMeasure(timeMs, temps) {
+      temps.forEach((T, i) => {
+        const b = tBuf[i];
+        if (b.length && timeMs < b[b.length - 1][0]) b.length = 0;   // Arduino 重開機
+        if (!(T > -100)) return;
+        b.push([timeMs, T]);
+        while (b.length > 2 && timeMs - b[0][0] > 20000) b.shift();
+      });
+      const rise1 = temps.map((T, i) => (T > -100 && tBuf[i].length > 4) ? T - valueAt(tBuf[i], timeMs - 1000) : 0);
+
+      for (let i = 0; i < 3; i++) {
+        const tc = touch[i], b = tBuf[i];
+        if (!b.length) continue;
+        // 只有「步驟 3 已完成、這片是目前點選的步驟、還沒做完」時，觸摸才算數
+        const eligible = stepDone[2] && selectedMat === i && !plateauDone[i];
+        if (tc.state === 'idle') {
+          const own = rise1[i];
+          const others = rise1.filter((_, j) => j !== i);
+          const cm = (others[0] + others[1]) / 2;
+          if (own >= 0.08 && cm < 0.3 * own && timeMs - b[0][0] > 3000) {
+            if (!eligible) {
+              if (stepDone[2] && !plateauDone[i]) tc.hintAt = timeMs;   // 摸了沒點選的材質 → 卡片提示要先點選
+              tc.state = 'cooldown'; tc.readyAt = timeMs + 3000;
+              continue;
+            }
+            const Tm0 = meanIn(b, timeMs - 6000, timeMs - 1500);
+            let onset = timeMs - 1000;
+            for (let k = b.length - 1; k >= 0 && b[k][0] >= timeMs - 2500; k--) {
+              if (b[k][1] <= Tm0 + 0.02) { onset = b[k][0]; break; }
+            }
+            const Tm = meanIn(b, onset - 5000, onset - 500);
+            tc.Tm = Number.isFinite(Tm) ? Tm : Tm0;
+            const ref = baseTemps[i];
+            if (ref !== null && tc.Tm - ref > WARM_TOL) {            // 上一次摸的熱還沒散 → 這次不算
+              tc.warmBy = tc.Tm - ref; tc.result = 'warm';
+              tc.state = 'cooldown'; tc.readyAt = timeMs + 3000;
+              continue;
+            }
+            tc.onset = onset; tc.state = 'touching'; tc.max1 = -99;
+            tc.reads = []; tc.lastReadAt = timeMs; tc.spread = NaN; tc.result = null;
+          }
+        } else if (tc.state === 'touching') {
+          const m1 = meanIn(b, timeMs - 1000, timeMs);
+          tc.max1 = Math.max(tc.max1, m1);
+          if (timeMs - tc.onset > 1500 && m1 < tc.max1 - RELEASE_DROP) {   // 從最高點掉下來 → 放手了
+            tc.result = 'early'; tc.state = 'cooldown'; tc.readyAt = timeMs + 3000;
+            continue;
+          }
+          if (timeMs - tc.lastReadAt >= 1000) {                            // 每秒一次讀值
+            tc.lastReadAt = timeMs;
+            tc.reads.push(m1);
+            if (tc.reads.length >= PLATEAU_N) {
+              const last = tc.reads.slice(-PLATEAU_N);
+              tc.spread = Math.max(...last) - Math.min(...last);
+            }
+          }
+          const el = timeMs - tc.onset;
+          const plateauNow = tc.reads.length >= PLATEAU_N && tc.spread < PLATEAU_LIMIT;
+          if (plateauNow || el >= HOLD_MAX_MS) {
+            // 冷感指數：按超過 6 秒一律用構想書的 3–6 秒平均；6 秒內就持平才用持平溫度
+            const last = tc.reads.slice(-PLATEAU_N);
+            const Tend = last.length ? last.reduce((a, c) => a + c, 0) / last.length : m1;
+            const use36 = el >= 6000;
+            const Tc = use36 ? meanIn(b, tc.onset + 3000, tc.onset + 6000) : Tend;
+            const dT = Tc - tc.Tm;
+            tc.state = 'cooldown'; tc.readyAt = timeMs + 3000;
+            if (dT < 0.1) { tc.result = 'small'; continue; }                   // 升溫太小，不算
+            const method = use36 ? '3-6s' : 'plateau';
+            const doneBy = plateauNow ? 'plateau' : '10s';
+            visit[i] = { dT, Tm: tc.Tm, plateau: Tend - tc.Tm, at: el, method, doneBy };
+            touchLog.push({ visitor: visitorNo, mat: i, onset: tc.onset, Tm: tc.Tm, Tc, dT,
+              plateau: Tend - tc.Tm, plateauAt: el, method, doneBy });
+            allRuns[i].push(coldIndex(dT, tc.Tm, curTs()));
+            plateauDone[i] = true; tc.result = 'done';
+            if (selectedMat === i) selectedMat = null;                           // 做完了，等使用者點下一個
+          }
+        } else if (timeMs >= tc.readyAt && rise1[i] < 0.02) {
+          tc.state = 'idle';               // 放開、材質不再升溫後才接受下一次觸摸
+        }
+      }
+
+      // 溫度穩定判斷：每片材質「最近 1 秒平均」和「5 秒前的 1 秒平均」相差都 < 0.05 °C 就算穩定
+      // （用 1 秒平均比較，避免單筆讀值的雜訊造成誤判）
+      lastRowMs = timeMs;
+      const valid = temps.every(T => T > -100);
+      const enoughData = tBuf.every(b => b.length && timeMs - b[0][0] >= STABLE_WIN_MS + 1000);
+      const drifts = temps.map((T, i) => valid && enoughData
+        ? Math.abs(meanIn(tBuf[i], timeMs - 1000, timeMs) - meanIn(tBuf[i], timeMs - STABLE_WIN_MS - 1000, timeMs - STABLE_WIN_MS))
+        : NaN);
+      const stable = valid && enoughData && drifts.every(d => d < STABLE_LIMIT);
+      stableInfo = { drifts, stable, enoughData, temps: temps.slice() };
+    }
+    const STABLE_LIMIT = 0.05;    // °C
+    const STABLE_WIN_MS = 5000;   // 比較 5 秒前
+    let stableInfo = { drifts: [NaN, NaN, NaN], stable: false, enoughData: false, temps: [] };
+
+    function renderColdIndex(timeMs) {
+      const Ts = curTs();
+      document.getElementById('ciTs').textContent =
+        `Ts = ${Ts.toFixed(1)} °C（${lastFingerTs !== null ? '手指 NTC 量到' : '預設'}）`;
+      const rows = document.getElementById('ciRows');
+      if (!rows.childElementCount) {
+        rows.innerHTML = MATS.map((m, i) => `
+          <div class="ci-row">
+            <span class="ci-name"><i class="ci-dot" style="background:${m.color}"></i>${m.name}</span>
+            <div class="ci-scale"><div class="ci-fill" id="ciFill${i}" style="background:${m.color}"></div>
+              <div class="ci-theory" style="left:calc(${theoryI(m).toFixed(1)}% - 1px)" title="理論 ${theoryI(m).toFixed(0)}"></div></div>
+            <span class="ci-num" id="ciNum${i}">--</span>
+            <span class="ci-sub" id="ciSub${i}">理論 ${theoryI(m).toFixed(0)}；尚未觸摸</span>
+          </div>`).join('');
+      }
+      MATS.forEach((m, i) => {
+        const v = visit[i], tc = touch[i];
+        const sub = document.getElementById('ciSub' + i);
+        const runs = allRuns[i].filter(Number.isFinite);
+        const avg = runs.length ? runs.reduce((a, c) => a + c, 0) / runs.length : NaN;
+        const avgTxt = runs.length > 1 ? `；全部 ${runs.length} 次平均 ${avg.toFixed(0)}` : '';
+        if (tc.state === 'touching') {
+          const el = Math.max(0, (timeMs - tc.onset) / 1000);
+          sub.className = 'ci-sub live';
+          sub.textContent = `按住中 ${el.toFixed(1)} / ${HOLD_MAX_MS / 1000} 秒` +
+            (Number.isFinite(tc.spread) ? `（最近 3 次讀值變化 ${tc.spread.toFixed(3)} °C）` : '…');
+        } else {
+          sub.className = 'ci-sub';
+          const plat = v ? `，${v.doneBy === '10s' ? '按滿 10 秒' : (v.at / 1000).toFixed(0) + ' 秒持平'}、結束時升溫 ${v.plateau.toFixed(2)} °C` : '';
+          sub.textContent = v
+            ? `ΔT ${v.dT.toFixed(2)} °C${plat}；理論 ${theoryI(m).toFixed(0)}${avgTxt}`
+            : `理論 ${theoryI(m).toFixed(0)}；尚未觸摸${avgTxt}`;
+        }
+        const I = v ? coldIndex(v.dT, v.Tm, Ts) : NaN;
+        document.getElementById('ciNum' + i).textContent = Number.isFinite(I) ? I.toFixed(0) : (v ? 'Ts?' : '--');
+        document.getElementById('ciFill' + i).style.width = Number.isFinite(I) ? `${I}%` : '0%';
+      });
+    }
+
+    // ---------------- 體驗步驟 ----------------
+    const STEPS = [
+      { title: '連接感測器' },
+      { title: '等材質溫度穩定' },
+      { title: '按住手指 NTC 量體溫', skip: true },
+      { title: '摸鋁片（持平或 10 秒）' },
+      { title: '摸木頭（持平或 10 秒）' },
+      { title: '輕摸不鏽鋼（持平或 10 秒）' },
+      { title: '比較冷感指數' },
+    ];
+
+    function buildSteps() {
+      document.getElementById('stepsList').innerHTML = STEPS.map((st, i) => `
+        <div class="step" id="step${i}"${i >= 3 && i <= 5 ? ' role="button" tabindex="0"' : ''}>
+          <div class="st-top"><span>步驟 ${i + 1}</span><span id="stState${i}">待做</span></div>
+          <div class="st-title">${st.title}</div>
+          <div class="st-note" id="stNote${i}"></div>
+          <div class="st-bar"><div class="st-fill" id="stFill${i}"></div></div>
+          ${st.skip ? `<button class="st-skip" id="stSkip${i}">略過，Ts 用 34 °C</button>` : ''}
+        </div>`).join('');
+      document.getElementById('stSkip2').addEventListener('click', (e) => {
+        e.stopPropagation(); fingerSkipped = true; renderSteps(lastRowMs || 0);
+      });
+      [0, 1, 2].forEach(m => {
+        const el = document.getElementById('step' + (3 + m));
+        el.addEventListener('click', () => selectMatStep(m));
+        el.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectMatStep(m); }
+        });
+      });
+    }
+
+    // 點選步驟 4–6 的卡片：選定這次要做的材質（3D 展台也切過去）
+    function selectMatStep(m) {
+      if (!stepDone[2] || plateauDone[m]) return;
+      selectedMat = m;
+      touch[m].result = null; touch[m].hintAt = -1e9;
+      selectArtifact(m);
+      renderSteps(lastRowMs || 0);
+    }
+
+    function renderSteps(timeMs) {
+      // 每張卡片的狀態：done 完成 / current 現在做 / avail 可點選 / selected 已點選進行中 / locked 等前一步
+      const note = [], prog = [], state = [];
+      const thr = getCfg().fingerThr;
+      if (lastFingerTs !== null) visitorTs[visitorNo] = lastFingerTs;
+
+      // 1. 連線
+      if (rowsSeen > 0) stepDone[0] = true;
+      prog[0] = stepDone[0] ? 1 : 0;
+      note[0] = stepDone[0] ? (simTimer ? '離線模擬中' : '已收到 Arduino 資料') : '按右上角「連接 Arduino」';
+
+      // 2. 溫度穩定（步驟 1 完成後才判斷；完成時把當下溫度記為 3D 文物的基線）
+      if (stepDone[0] && !stepDone[1] && stableInfo.stable) {
+        stepDone[1] = true;
+        baseTemps = stableInfo.temps.slice();
+        step2At = timeMs;
+      }
+      const dr = stableInfo.drifts;
+      const worst = dr.every(Number.isFinite) ? Math.max(...dr) : NaN;
+      prog[1] = stepDone[1] ? 1 : (stepDone[0] && Number.isFinite(worst) ? Math.min(1, STABLE_LIMIT / Math.max(worst, 1e-6)) : 0);
+      if (stepDone[1]) note[1] = '三片都穩定了，已記為基線';
+      else if (!stepDone[0]) note[1] = '先完成步驟 1';
+      else if (!stableInfo.enoughData) note[1] = '收集 6 秒資料中…';
+      else note[1] = '5 秒變化（需 < 0.05 °C）：' +
+        dr.map((d, i) => `${MATS[i].short} ${d.toFixed(3)}${d < STABLE_LIMIT ? '✓' : ''}`).join('、');
+
+      // 3. 手指 NTC（只認步驟 2 完成之後量到的 Ts）
+      const fingerOk = lastFingerTs !== null && step2At !== null && fingerTsAt !== null && fingerTsAt >= step2At;
+      if (stepDone[1] && (fingerOk || fingerSkipped)) stepDone[2] = true;
+      const fFrac = parseFloat(document.getElementById('fBar').style.width) / 100 || 0;
+      prog[2] = stepDone[2] ? 1 : (stepDone[1] ? fFrac : 0);
+      if (stepDone[2]) note[2] = fingerOk ? `Ts = ${lastFingerTs.toFixed(1)} °C` : '已略過，Ts 用 34 °C';
+      else if (!stepDone[1]) note[2] = '材質溫度穩定後再量';
+      else if (fState === 'ready') note[2] = `已超過 ${thr} °C，可以放開了！`;
+      else if (fState === 'warming') note[2] = '繼續按住，不要放開';
+      else if (fState === 'early') note[2] = `放開太早，請按到 ${thr} °C`;
+      else if (lastFingerTs !== null && !fingerOk) note[2] = '材質穩定前量的不算，請再量一次';
+      else note[2] = `用指腹按住，直到超過 ${thr} °C`;
+      const skipBtn = document.getElementById('stSkip2');
+      if (skipBtn) skipBtn.style.display = stepDone[1] && !stepDone[2] ? '' : 'none';
+
+      [0, 1, 2].forEach(i => { state[i] = stepDone[i] ? 'done' : 'locked'; });
+      const cur = [0, 1, 2].find(i => !stepDone[i]);
+      if (cur !== undefined) state[cur] = 'current';
+
+      // 4–6. 三種材質：步驟 3 完成後同時開放，點哪張卡片就做哪一種
+      for (let i = 0; i < 3; i++) {
+        const k = 3 + i, tc = touch[i], v = visit[i], m = MATS[i];
+        stepDone[k] = plateauDone[i];
+        // 這片材質目前比室溫基線高多少（還沒散熱完就不接受觸摸）
+        const bk = tBuf[i];
+        const ex = baseTemps[i] !== null && bk.length ? meanIn(bk, timeMs - 1000, timeMs) - baseTemps[i] : 0;
+        const I = v ? coldIndex(v.dT, v.Tm, curTs()) : NaN;
+        const Itxt = Number.isFinite(I) ? I.toFixed(0) : '--';
+        if (!stepDone[2]) {
+          state[k] = 'locked'; prog[k] = 0;
+          note[k] = '完成步驟 3 後，點選卡片開始';
+        } else if (plateauDone[i]) {
+          state[k] = 'done'; prog[k] = 1;
+          note[k] = `${v.doneBy === '10s' ? '按滿 10 秒' : (v.at / 1000).toFixed(0) + ' 秒持平'}：ΔT ${v.dT.toFixed(2)} °C，冷感指數 ${Itxt}`;
+        } else if (selectedMat === i) {
+          state[k] = 'selected';
+          if (tc.state === 'touching') {
+            const el = Math.max(0, (timeMs - tc.onset) / 1000);
+            const f = Number.isFinite(tc.spread) ? Math.min(1, PLATEAU_LIMIT / Math.max(tc.spread, 1e-6)) : 0;
+            prog[k] = Math.min(0.97, Math.max(el / (HOLD_MAX_MS / 1000), f));
+            note[k] = `按住中 ${el.toFixed(1)} / ${HOLD_MAX_MS / 1000} 秒；` + (Number.isFinite(tc.spread)
+              ? `最近 3 次讀值變化 ${tc.spread.toFixed(3)} °C（< ${PLATEAU_LIMIT} 就提前完成）`
+              : '收集讀值中…');
+          } else if (ex > WARM_TOL) {
+            prog[k] = 0;
+            note[k] = `${m.name}還比室溫高 ${ex.toFixed(1)} °C，請等它降溫再摸` + (tc.result === 'warm' ? '（剛剛那次不算）' : '');
+          } else {
+            prog[k] = 0;
+            note[k] = tc.result === 'early' ? '上次放開太早，已經降回室溫，可以再摸一次並按住'
+              : tc.result === 'warm' ? '已經降回室溫，可以摸了'
+              : i === 2 ? '輕輕把指腹放在不鏽鋼上（別壓太大力），按住到持平或 10 秒'
+              : `把指腹平貼在${m.name}上，按住到持平或 10 秒`;
+          }
+        } else {
+          state[k] = 'avail'; prog[k] = 0;
+          note[k] = (timeMs - tc.hintAt < 5000 ? `剛剛摸了${m.name}，要做這一步請先點這張卡片`
+            : tc.result === 'early' ? '上次放開太早，點這張卡片再做一次'
+            : `點這張卡片，開始摸${m.name}`) + (ex > WARM_TOL ? `（還比室溫高 ${ex.toFixed(1)} °C，降溫中）` : '');
+        }
+      }
+
+      // 7. 比較（三種材質都完成才進入）
+      const nDone = plateauDone.filter(Boolean).length;
+      stepDone[6] = nDone === 3;
+      prog[6] = nDone / 3;
+      state[6] = stepDone[6] ? 'done' : 'locked';
+      if (stepDone[6]) {
+        const order = [0, 1, 2]
+          .map(i => ({ i, I: coldIndex(visit[i].dT, visit[i].Tm, curTs()) }))
+          .sort((a, b) => (b.I || 0) - (a.I || 0));
+        note[6] = '最冰 → 最不冰：' + order.map(o => `${MATS[o.i].short} ${Number.isFinite(o.I) ? o.I.toFixed(0) : '--'}`).join(' › ');
+      } else note[6] = `三種材質都完成後比較（已完成 ${nDone} / 3）`;
+
+      const LABEL = { done: '✓ 完成', current: '▶ 現在做這步', avail: '👆 點選開始', selected: '▶ 進行中', locked: '🔒 待前一步' };
+      STEPS.forEach((_, i) => {
+        document.getElementById('step' + i).className = 'step ' + state[i];
+        document.getElementById('stState' + i).textContent = LABEL[state[i]];
+        document.getElementById('stNote' + i).textContent = note[i];
+        document.getElementById('stFill' + i).style.width = `${(prog[i] || 0) * 100}%`;
+      });
+      const n = stepDone.filter(Boolean).length;
+      document.getElementById('stepsCount').textContent = n === 7 ? '7 / 7 完成，體驗結束！' : `${n} / 7 完成`;
+      document.getElementById('stepsFill').style.width = `${(n / 7) * 100}%`;
+    }
+
+    function nextVisitor() {
+      visitorNo++;
+      visit = [null, null, null];
+      lastFingerTs = null; fingerSkipped = false; fState = 'idle';
+      touch.forEach(tc => { tc.state = 'idle'; tc.result = null; tc.hintAt = -1e9; });
+      plateauDone = [false, false, false];
+      selectedMat = null; step2At = null; fingerTsAt = null;
+      for (let i = 1; i < 7; i++) stepDone[i] = false;   // 連線不用重做；室溫會重新確認
+      resetArtifactState();
+      renderColdIndex(lastRowMs || 0);
+      renderSteps(lastRowMs || 0);
+    }
+
+    // ================= 6. 核心感測資料處理 =================
+    function processRow(timeMs, t1, t2, t3, tAmb, tFin, fsrDelta) {
+      const cfg = getCfg();
+      const temps = [t1, t2, t3];
+      updateFinger(timeMs, tFin, cfg.fingerThr);
+      rowsSeen++;
+
+      for (let i = 0; i < 3; i++) {
+        if (temps[i] > -100 && baseTemps[i] === null) baseTemps[i] = temps[i];
+      }
+
+      document.getElementById('valFsr').textContent = fsrDelta;
+      const fsrBar = document.getElementById('fsrBar');
+      fsrBar.style.width = `${Math.min(100, (fsrDelta / FSR_SCALE) * 100)}%`;
+      fsrBar.style.background = fsrDelta > cfg.fsrLimit ? '#ef4444' : (fsrDelta > cfg.fsrLimit * 0.7 ? '#f59e0b' : '#10b981');
+      if (fsrDelta > cfg.fsrLimit) triggerPorcelainShatter();
+
+      let risingIdx = -1, bestSlope = 0.015;
+      temps.forEach((t, i) => {
+        const valid = t > -100;
+        const dT = valid && baseTemps[i] !== null ? (t - baseTemps[i]) : 0;
+        document.getElementById('valT' + i).textContent = valid ? `${t.toFixed(2)} °C` : '未接';
+        document.getElementById('valDt' + i).textContent = valid ? `ΔT: ${dT >= 0 ? '+' : ''}${dT.toFixed(2)}°C` : '--';
+
+        if (valid && prevTemps[i] !== null) {
+          const slope = t - prevTemps[i];
+          if (slope > bestSlope && dT > 0.2) { bestSlope = slope; risingIdx = i; }
+        }
+        prevTemps[i] = valid ? t : null;
+
+        if (valid && !(i === 2 && porcelainShattered) && !completed[i]) {
+          // 進度條依 ΔT 參考值前進，但最多到 95%；材質溫度持平（plateauDone）才補滿、算完成
+          const rawPct = Math.max(0, Math.min(95, (dT / cfg.dtTargets[i]) * 100));
+          progress[i] = Math.max(progress[i] * 0.992, rawPct);
+          if (plateauDone[i]) {
+            progress[i] = 100; completed[i] = true;
+            document.getElementById('tab' + i).classList.add('done');
+            if (activeArt === i) playArtifactComplete(i);
+          }
+        }
+      });
+
+      if (autoSwitch && selectedMat === null && risingIdx !== -1 && risingIdx !== activeArt && !porcelainShattered) {
+        selectArtifact(risingIdx);
+      }
+
+      document.getElementById('valFin').textContent = fingerValid(tFin) ? `${tFin.toFixed(2)} °C` : '未接';
+      const curT = temps[activeArt], curBase = baseTemps[activeArt];
+      document.getElementById('valIdx').textContent = lastFingerTs !== null
+        ? `Ts：${lastFingerTs.toFixed(1)} °C（已量）` : (fingerSkipped ? 'Ts：略過，用 34 °C' : 'Ts：尚未量測（暫用 34 °C）');
+      updateMeasure(timeMs, temps);
+      renderColdIndex(timeMs);
+      renderSteps(timeMs);
+
+      isActivelyRising = (risingIdx === activeArt) || ((curT - (curBase || curT)) > 0.25);
+      updateUI();
+
+      [t1, t2, t3, tFin].forEach((v, i) => { histT[i].push(v > -100 ? v : null); if (histT[i].length > MAX_PTS) histT[i].shift(); });
+      histFsr.push(fsrDelta); if (histFsr.length > MAX_PTS) histFsr.shift();
+      drawNtcChart(); drawFsrChart(cfg.fsrLimit);
+    }
+
+    // ================= 7. 按鈕、Web Serial 與模擬器 =================
+    document.getElementById('btnAuto').addEventListener('click', (e) => {
+      autoSwitch = !autoSwitch; e.target.textContent = `✨ 自動切換：${autoSwitch ? '開' : '關'}`;
+    });
+    document.getElementById('btnTune').addEventListener('click', () => document.getElementById('tuneDrawer').classList.toggle('open'));
+    document.getElementById('btnZero').addEventListener('click', () => { baseTemps = [null, null, null]; resetArtifactState(); });
+
+    document.getElementById('btnConnect').addEventListener('click', async () => {
+      ensureAudio();
+      if (!('serial' in navigator)) return alert('請使用 Google Chrome 或 Edge 開啟！');
+      try {
+        const port = await navigator.serial.requestPort();
+        await port.open({ baudRate: 115200 });
+        document.getElementById('btnConnect').textContent = '✅ 已連線 Arduino';
+        const decoder = new TextDecoderStream();
+        port.readable.pipeTo(decoder.writable);
+        const reader = decoder.readable.getReader();
+        let buf = '', firstLine = true;
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += value;
+          const lines = buf.split('\n'); buf = lines.pop();
+          for (const line of lines) {
+            const s = line.trim();
+            if (firstLine) { firstLine = false; continue; }   // 連線瞬間收到的第一行常是半截，丟掉
+            if (!s || s.startsWith('Time_ms') || s.startsWith('ERROR')) continue;
+            if (s.startsWith('#')) { csvLogs.push(s); continue; }
+            const p = s.split(',');
+            // 只收完整的 8 欄數字列，避免殘行混進匯出檔
+            if (p.length !== 8 || !p.every(x => x.trim() !== '' && Number.isFinite(+x))) continue;
+            csvLogs.push(s);
+            processRow(+p[0], +p[1], +p[2], +p[3], +p[4], +p[5], +p[6]);
+          }
+        }
+      } catch(e) { console.error(e); }
+    });
+
+    let simTimer = null, simMode = null, simMs = 0;
+    let simT = [24.5, 24.5, 24.5], simFsr = 0, simFinger = 24.5;
+    function simAct(mode) { ensureAudio(); simMode = mode; }
+    function simStop() { simMode = null; }
+
+    document.getElementById('btnSim').addEventListener('click', () => {
+      ensureAudio();
+      const d = document.getElementById('simDrawer');
+      if (simTimer) { clearInterval(simTimer); simTimer = null; d.classList.remove('open'); }
+      else {
+        d.classList.add('open');
+        simTimer = setInterval(() => {
+          simMs += 60;
+          const targets = [
+            simMode === 'bronze' ? 25.5 : 24.5,
+            simMode === 'wood' ? 27.7 : 24.5,
+            (simMode === 'porcelain' || simMode === 'smash') ? 26.4 : 24.5
+          ];
+          // 手指 NTC：按住時往體溫爬（約 4 秒到 29 °C），放開後慢慢回室溫
+          simFinger += simMode === 'finger' ? (32.5 - simFinger) * 0.012 : (24.5 - simFinger) * 0.0075;
+          simFinger += (Math.random() - 0.5) * 0.01;
+          // 溫度本身平滑變化，量測雜訊另外加在輸出（約 0.004 °C，和實際 ADS1115 相近）
+          for (let i = 0; i < 3; i++) simT[i] += (targets[i] - simT[i]) * 0.055;
+          const simOut = simT.map(v => v + (Math.random() - 0.5) * 0.014);
+          const targetF = simMode === 'smash' ? 920 : (simMode === 'porcelain' ? 140 : 0);
+          simFsr += (targetF - simFsr) * 0.35;
+          const row = `${simMs},${simOut[0].toFixed(3)},${simOut[1].toFixed(3)},${simOut[2].toFixed(3)},-999,${simFinger.toFixed(3)},${Math.round(simFsr)},${simFsr>40?1:0}`;
+          csvLogs.push(row);
+          processRow(simMs, simOut[0], simOut[1], simOut[2], -999, simFinger, Math.round(simFsr));
+        }, 60);
+      }
+    });
+
+    // 匯出：原始資料 + 檔尾以 # 開頭的觸摸結果（Python 讀檔會自動略過 # 行，仍可直接分析）
+    document.getElementById('btnExport').addEventListener('click', () => {
+      const cfg = getCfg();
+      const key = ['aluminum', 'wood', 'stainless'];
+      const lines = csvLogs.slice();
+      lines.push(`# exported,${new Date().toLocaleString('sv-SE')}`);
+      lines.push(`# settings,finger_release_C=${cfg.fingerThr},dt_full=${cfg.dtTargets.join('/')},fsr_limit=${cfg.fsrLimit},Ts_default=${TS_DEFAULT}`);
+      lines.push('# touch,visitor,material,onset_ms,Tm_C,Tc_C,dT_C,Ts_C,Ts_source,I,I_theory,end_dT_C,done_after_s,Tc_method,done_by');
+      touchLog.forEach(r => {
+        const ts = visitorTs[r.visitor];
+        const Ts = ts !== undefined ? ts : TS_DEFAULT;
+        const I = coldIndex(r.dT, r.Tm, Ts);
+        lines.push(`# touch,${r.visitor},${key[r.mat]},${r.onset},${r.Tm.toFixed(3)},${r.Tc.toFixed(3)},${r.dT.toFixed(3)},` +
+          `${Ts.toFixed(2)},${ts !== undefined ? 'finger' : 'default'},${Number.isFinite(I) ? I.toFixed(1) : ''},${theoryI(MATS[r.mat]).toFixed(1)},` +
+          `${r.plateau !== null ? r.plateau.toFixed(3) : ''},${r.plateauAt !== null ? (r.plateauAt / 1000).toFixed(1) : ''},${r.method || ''},${r.doneBy || ''}`);
+      });
+      const d = new Date(), pad = (n) => String(n).padStart(2, '0');
+      const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8;' }));
+      a.download = `thermal_web_${stamp}.csv`;
+      a.click();
+    });
+
+    init3D();
+    buildSteps();
+    document.getElementById('btnNextVisitor').addEventListener('click', nextVisitor);
+    renderSteps(0);
+    renderColdIndex(0);
+    selectArtifact(0);
+    drawNtcChart();
+    drawFsrChart(550);
+  </script>
+</body>
+</html>

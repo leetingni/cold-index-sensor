@@ -1,0 +1,4 @@
+rank_coldest,channel,material,n,dT_mean,dT_sd,dT_cv_pct,dT_ci95,dT_pred,dT_err,dT_rel_err_pct,I_meas_mean,I_meas_sd,I_theory,Tm_mean,Ts_mean,e_m,e_s_eff_median,max_slope_mean,t63_median
+1,Al,aluminum,1,0.6822,,,,0.3830,0.2992,78.1238,92.1807,,95.6102,24.2755,33.0000,23958.0947,2032.2573,0.2555,2.4000
+2,Wood,wood,1,2.4791,,,,6.8657,-4.3865,-63.8907,73.1237,,25.5695,23.7757,33.0000,377.8889,138.8917,1.0487,1.9000
+3,Acrylic,acrylic,1,3.0135,,,,5.8812,-2.8677,-48.7601,66.3316,,34.2925,24.0494,33.0000,574.0854,291.3931,1.2169,2.0000

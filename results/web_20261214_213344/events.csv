@@ -1,0 +1,4 @@
+session,channel,material,trial,onset_s,Tm,Tc,dT,Ts,Ts_source,Ts_minus_Tm,dT_pred,dT_err,I_meas,I_theory,e_m,e_s_eff,max_slope,t63,baseline_slope,baseline_sd,T_ambient,event_source,qc_flags,press_s,fsr_mean
+thermal_web_20261214_213344,Al,aluminum,1,31.3000,24.5944,29.2232,4.6288,29.4367,finger_ntc,4.8424,0.2126,4.4163,4.4097,95.6102,23958.0947,519348.3621,1.9810,1.9000,-0.0001,0.0023,,temperature,,,0.0000
+thermal_web_20261214_213344,Wood,wood,1,46.3000,24.2362,28.7884,4.5521,29.4367,finger_ntc,5.2005,3.8708,0.6814,12.4674,25.5695,377.8889,2653.1253,1.8170,2.1000,-0.0000,0.0011,,temperature,,,0.0000
+thermal_web_20261214_213344,Steel,stainless,1,62.6000,25.4255,28.9341,3.5087,29.4367,finger_ntc,4.0113,0.4849,3.0237,12.5297,87.9113,7999.3750,55843.6802,1.5840,1.9000,-0.0033,0.0027,,temperature,,,0.0000
